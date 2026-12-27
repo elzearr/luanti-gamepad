@@ -276,9 +276,10 @@ std::vector<gui::IGUIElement *> GUIFormSpecMenu::getFocusableElements()
 
 bool GUIFormSpecMenu::triggerBackClose()
 {
-	// Same normal close path as pressing Escape.
+	// Same normal close path as pressing Escape. The menu only actually
+	// closes when closing is allowed (e.g. not on the main menu).
 	tryClose();
-	return true;
+	return m_allowclose;
 }
 
 GUITable* GUIFormSpecMenu::getTable(const std::string &tablename)
