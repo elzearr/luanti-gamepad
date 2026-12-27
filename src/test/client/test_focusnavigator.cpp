@@ -1,0 +1,178 @@
+// Luanti
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "gui/focusnavigator.h"
+
+#include "client/keycode.h"
+#include "catch.h"
+
+#include <Keycodes.h>
+
+namespace {
+
+SEvent makeButtonEvent(GamepadButton button, bool pressed_down)
+{
+	SEvent event;
+	event.EventType = EET_GAMEPAD_BUTTON_EVENT;
+	event.GamepadButtonEvent.Button = button;
+	event.GamepadButtonEvent.PressedDown = pressed_down;
+	return event;
+}
+
+SEvent makeAxisEvent(GamepadAxis axis, s16 value)
+{
+	SEvent event;
+	event.EventType = EET_GAMEPAD_AXIS_EVENT;
+	event.GamepadAxisEvent.Axis = axis;
+	event.GamepadAxisEvent.Value = value;
+	return event;
+}
+
+// Bindings mirroring the shipped defaults (D5): D-pad buttons plus left
+// stick axes for movement, South activates, East goes back.
+FocusNavBindings makeDefaultLikeBindings()
+{
+	FocusNavBindings bindings;
+	bindings.up = { KeyPress("GAMEPAD_BUTTON_11"), KeyPress("GAMEPAD_AXIS_MINUS_1") };
+	bindings.down = { KeyPress("GAMEPAD_BUTTON_12"), KeyPress("GAMEPAD_AXIS_PLUS_1") };
+	bindings.left = { KeyPress("GAMEPAD_BUTTON_13"), KeyPress("GAMEPAD_AXIS_MINUS_0") };
+	bindings.right = { KeyPress("GAMEPAD_BUTTON_14"), KeyPress("GAMEPAD_AXIS_PLUS_0") };
+	bindings.activate = { KeyPress("GAMEPAD_BUTTON_0") };
+	bindings.back = { KeyPress("GAMEPAD_BUTTON_1") };
+	return bindings;
+}
+
+}
+
+TEST_CASE("focus navigation index stepping", "[focusnavigator]") {
+	// No elements: never a valid index.
+	CHECK(nextFocusIndex(-1, 0, +1) == -1);
+	CHECK(nextFocusIndex(0, 0, -1) == -1);
+
+	// Single element: everything stays on it.
+	CHECK(nextFocusIndex(-1, 1, +1) == 0);
+	CHECK(nextFocusIndex(-1, 1, -1) == 0);
+	CHECK(nextFocusIndex(0, 1, +1) == 0);
+	CHECK(nextFocusIndex(0, 1, -1) == 0);
+
+	// No focus yet: forward lands on the first, backward on the last.
+	CHECK(nextFocusIndex(-1, 3, +1) == 0);
+	CHECK(nextFocusIndex(-1, 3, -1) == 2);
+
+	// Plain steps.
+	CHECK(nextFocusIndex(0, 3, +1) == 1);
+	CHECK(nextFocusIndex(1, 3, -1) == 0);
+	CHECK(nextFocusIndex(2, 3, +1) == 0); // wrap forward
+	CHECK(nextFocusIndex(0, 3, -1) == 2); // wrap backward
+
+	// Out-of-range current index is treated as "no focus yet".
+	CHECK(nextFocusIndex(7, 3, +1) == 0);
+	CHECK(nextFocusIndex(-5, 3, -1) == 2);
+}
+
+TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {
+	SECTION("fires once per full excursion") {
+		FocusAxisStepper stepper;
+		CHECK(stepper.feed(0.6f));   // above fire threshold, armed -> step
+		CHECK_FALSE(stepper.feed(0.6f)); // still held: disarmed, no repeat
+		CHECK_FALSE(stepper.feed(0.4f)); // in the hysteresis band: stays disarmed
+		CHECK_FALSE(stepper.feed(0.2f)); // back near center: re-arms
+		CHECK(stepper.feed(0.6f));   // second excursion fires again
+	}
+
+	SECTION("small deflections never fire") {
+		FocusAxisStepper stepper;
+		CHECK_FALSE(stepper.feed(0.1f));
+		CHECK_FALSE(stepper.feed(0.49f));
+		CHECK(stepper.feed(0.5f)); // exactly at threshold fires
+	}
+
+	SECTION("reset re-arms") {
+		FocusAxisStepper stepper;
+		CHECK(stepper.feed(0.6f));
+		stepper.reset();
+		CHECK(stepper.feed(0.6f));
+	}
+}
+
+TEST_CASE("focus nav button mapping", "[focusnavigator]") {
+	auto bindings = makeDefaultLikeBindings();
+
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::SOUTH, true), bindings)
+			.action == FocusNavAction::Activate);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::EAST, true), bindings)
+			.action == FocusNavAction::Back);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_UP, true), bindings)
+			.action == FocusNavAction::Up);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_DOWN, true), bindings)
+			.action == FocusNavAction::Down);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_LEFT, true), bindings)
+			.action == FocusNavAction::Left);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_RIGHT, true), bindings)
+			.action == FocusNavAction::Right);
+
+	// Unmapped buttons do nothing.
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::NORTH, true), bindings)
+			.action == FocusNavAction::None);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::START, true), bindings)
+			.action == FocusNavAction::None);
+
+	// Releases must not re-trigger actions.
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::SOUTH, false), bindings)
+			.action == FocusNavAction::None);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_UP, false), bindings)
+			.action == FocusNavAction::None);
+
+	// Non-gamepad events are ignored.
+	SEvent key_event;
+	key_event.EventType = EET_KEY_INPUT_EVENT;
+	CHECK(matchFocusNavEvent(key_event, bindings).action == FocusNavAction::None);
+}
+
+TEST_CASE("focus nav axis mapping", "[focusnavigator]") {
+	auto bindings = makeDefaultLikeBindings();
+
+	// Left stick: axis 1 (Y) negative is up, positive is down.
+	auto up = matchFocusNavEvent(makeAxisEvent(GamepadAxis::LEFTY, -20000), bindings);
+	CHECK(up.action == FocusNavAction::Up);
+	CHECK(up.axis_magnitude > 0.6f);
+	CHECK(up.axis_magnitude < 0.62f);
+
+	auto down = matchFocusNavEvent(makeAxisEvent(GamepadAxis::LEFTY, 20000), bindings);
+	CHECK(down.action == FocusNavAction::Down);
+
+	// Axis 0 (X) negative is left, positive is right.
+	CHECK(matchFocusNavEvent(makeAxisEvent(GamepadAxis::LEFTX, -20000), bindings)
+			.action == FocusNavAction::Left);
+	CHECK(matchFocusNavEvent(makeAxisEvent(GamepadAxis::LEFTX, 20000), bindings)
+			.action == FocusNavAction::Right);
+
+	// Unbound axes do nothing.
+	CHECK(matchFocusNavEvent(makeAxisEvent(GamepadAxis::RIGHTX, -20000), bindings)
+			.action == FocusNavAction::None);
+
+	// Activate/back are digital: axis events never match them even if the
+	// binding lists contain only button presses.
+	CHECK(matchFocusNavEvent(makeAxisEvent(GamepadAxis::LEFTY, -20000), bindings)
+			.action != FocusNavAction::Activate);
+
+	// Full deflection normalizes to 1.
+	CHECK(focusNavAxisMagnitude(makeAxisEvent(GamepadAxis::LEFTY, -32768)) == 1.0f);
+	CHECK(focusNavAxisMagnitude(makeAxisEvent(GamepadAxis::LEFTY, 32767)) == 1.0f);
+	CHECK(focusNavAxisMagnitude(makeAxisEvent(GamepadAxis::LEFTY, 0)) == 0.0f);
+
+	// Non-axis events have zero magnitude.
+	CHECK(focusNavAxisMagnitude(makeButtonEvent(GamepadButton::SOUTH, true)) == 0.0f);
+}
+
+TEST_CASE("gamepad token parsing roundtrip", "[focusnavigator]") {
+	// D4: the navigation settings reuse the standard KeyPress name parser.
+	CHECK(KeyPress("GAMEPAD_BUTTON_11").sym() == "GAMEPAD_BUTTON_11");
+	CHECK(KeyPress("GAMEPAD_AXIS_MINUS_1").sym() == "GAMEPAD_AXIS_MINUS_1");
+	CHECK(KeyPress("GAMEPAD_AXIS_PLUS_0").sym() == "GAMEPAD_AXIS_PLUS_0");
+
+	// Parsed tokens compare equal to tokens built from real events, which is
+	// what makes getKeySetting matching work.
+	CHECK(KeyPress("GAMEPAD_BUTTON_11") == KeyPress(makeButtonEvent(GamepadButton::DPAD_UP, true).GamepadButtonEvent));
+	CHECK(KeyPress("GAMEPAD_AXIS_MINUS_1") == KeyPress(makeAxisEvent(GamepadAxis::LEFTY, -100).GamepadAxisEvent));
+}
