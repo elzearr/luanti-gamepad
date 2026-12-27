@@ -30,8 +30,8 @@ SEvent makeAxisEvent(GamepadAxis axis, s16 value)
 
 // Bindings mirroring the shipped defaults: D-pad buttons plus left stick
 // axes for movement, South activates, East goes back; West/North are the
-// container right-click/wheel-down actions and LT (axis 4 plus side) is the
-// Shift quick-move action.
+// container right-click/wheel-down actions, LT (axis 4 plus side) is the
+// Shift quick-move action and LB/RB cycle menu sections.
 FocusNavBindings makeDefaultLikeBindings()
 {
 	FocusNavBindings bindings;
@@ -44,6 +44,8 @@ FocusNavBindings makeDefaultLikeBindings()
 	bindings.right_click = { KeyPress("GAMEPAD_BUTTON_2") };
 	bindings.wheel_down = { KeyPress("GAMEPAD_BUTTON_3") };
 	bindings.shift_click = { KeyPress("GAMEPAD_AXIS_PLUS_4") };
+	bindings.section_prev = { KeyPress("GAMEPAD_BUTTON_9") };
+	bindings.section_next = { KeyPress("GAMEPAD_BUTTON_10") };
 	return bindings;
 }
 
@@ -116,8 +118,8 @@ TEST_CASE("focus nav button mapping", "[focusnavigator]") {
 	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_RIGHT, true), bindings)
 			.action == FocusNavAction::Right);
 
-	// Unmapped buttons do nothing (NORTH/WEST are container actions now).
-	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::LEFT_SHOULDER, true), bindings)
+	// Unmapped buttons do nothing (NORTH/WEST/LB/RB are mapped now).
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::BACK, true), bindings)
 			.action == FocusNavAction::None);
 	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::START, true), bindings)
 			.action == FocusNavAction::None);
@@ -189,6 +191,20 @@ TEST_CASE("container action mapping", "[focusnavigator]") {
 	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::WEST, false), bindings)
 			.action == FocusNavAction::None);
 	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::NORTH, false), bindings)
+			.action == FocusNavAction::None);
+}
+
+TEST_CASE("section cycling mapping", "[focusnavigator]") {
+	auto bindings = makeDefaultLikeBindings();
+
+	// LB/RB cycle the menu's sections; digital buttons only.
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::LEFT_SHOULDER, true), bindings)
+			.action == FocusNavAction::SectionPrev);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::RIGHT_SHOULDER, true), bindings)
+			.action == FocusNavAction::SectionNext);
+
+	// Releases never trigger.
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::LEFT_SHOULDER, false), bindings)
 			.action == FocusNavAction::None);
 }
 

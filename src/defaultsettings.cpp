@@ -231,6 +231,8 @@ void set_default_settings()
 	settings->setDefault("gamepad_menu_right_click", "GAMEPAD_BUTTON_2"); // Gamepad West (X)
 	settings->setDefault("gamepad_menu_wheel_down", "GAMEPAD_BUTTON_3"); // Gamepad North (Y)
 	settings->setDefault("gamepad_menu_shift_click", "GAMEPAD_AXIS_PLUS_4"); // Gamepad LT
+	settings->setDefault("gamepad_menu_section_prev", "GAMEPAD_BUTTON_9"); // Gamepad LB
+	settings->setDefault("gamepad_menu_section_next", "GAMEPAD_BUTTON_10"); // Gamepad RB
 
 #ifndef NDEBUG
 	// Default keybinds for quicktune in debug builds

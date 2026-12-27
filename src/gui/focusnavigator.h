@@ -34,6 +34,10 @@ enum class FocusNavAction {
 	RightClick,
 	WheelDown,
 	ShiftActivate,
+	// Menu-level section cycling (LB/RB), routed to the menu's
+	// cycleSection(); independent of the activation-point region.
+	SectionPrev,
+	SectionNext,
 };
 
 /// Gamepad bindings for menu focus navigation, parsed from the
@@ -51,6 +55,9 @@ struct FocusNavBindings {
 	std::vector<KeyPress> right_click;
 	std::vector<KeyPress> wheel_down;
 	std::vector<KeyPress> shift_click;
+	// Menu-level section cycling (LB/RB): digital buttons only.
+	std::vector<KeyPress> section_prev;
+	std::vector<KeyPress> section_next;
 };
 
 /// Reads the gamepad_menu_* settings. Uses the cached getKeySetting parser,

@@ -266,6 +266,10 @@ public:
 	void showActivationPoint(s32 index) override;
 	bool handleContainerAction(GamepadContainerAction action, s32 index) override;
 
+	/// Cycles the menu's switchable sections (formspec tabs) by @p direction,
+	/// reusing the Ctrl (+ Shift) + Tab logic. No-op when there are none.
+	bool cycleSection(s32 direction) override;
+
 	void setFocus(const std::string &elementname)
 	{
 		m_focused_element = elementname;
@@ -438,6 +442,12 @@ private:
 	/// inventory list (row-major), then rows of each table. Creation order,
 	/// not spatial order — spatial ordering is increment 2 (T-0004).
 	std::vector<PadTarget> buildPadTargets() const;
+
+	/// Cycles the active tab of the first TabControl among m_fields by
+	/// @p direction (-1 previous, +1 next), with wrap-around. Same logic as
+	/// Ctrl (+ Shift) + Tab. Returns false when there is no switchable tab
+	/// control.
+	bool cycleActiveTab(s32 direction);
 
 	IFormSource               *m_form_src;
 	TextDest                  *m_text_dst;

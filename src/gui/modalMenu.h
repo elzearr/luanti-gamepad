@@ -104,6 +104,11 @@ public:
 	/// be performed. Default: no-op for menus without containers.
 	virtual bool handleContainerAction(GamepadContainerAction action, s32 index) { return false; }
 
+	/// Cycles the menu's switchable sections (e.g. formspec tabs) by
+	/// @p direction (-1 previous, +1 next), with wrap-around. No-op when the
+	/// menu has no such sections. Default: no-op.
+	virtual bool cycleSection(s32 direction) { return false; }
+
 	/// Builds the SEvent used by simulateGamepadMouseClick(). Pure function,
 	/// so the synthesized event fields are unit-testable without a GUI
 	/// environment (src/test/client/test_gamepad_translation.cpp).

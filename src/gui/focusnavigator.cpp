@@ -23,6 +23,8 @@ FocusNavBindings loadFocusNavBindings()
 	bindings.right_click = getKeySetting("gamepad_menu_right_click");
 	bindings.wheel_down = getKeySetting("gamepad_menu_wheel_down");
 	bindings.shift_click = getKeySetting("gamepad_menu_shift_click");
+	bindings.section_prev = getKeySetting("gamepad_menu_section_prev");
+	bindings.section_next = getKeySetting("gamepad_menu_section_next");
 	return bindings;
 }
 
@@ -53,6 +55,10 @@ FocusNavMatch matchFocusNavEvent(const SEvent &event, const FocusNavBindings &bi
 			match.action = FocusNavAction::WheelDown;
 		else if (CONTAINS(bindings.shift_click, kp))
 			match.action = FocusNavAction::ShiftActivate;
+		else if (CONTAINS(bindings.section_prev, kp))
+			match.action = FocusNavAction::SectionPrev;
+		else if (CONTAINS(bindings.section_next, kp))
+			match.action = FocusNavAction::SectionNext;
 		break;
 	}
 	case EET_GAMEPAD_AXIS_EVENT: {
@@ -213,6 +219,15 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 	}
 	case FocusNavAction::Back:
 		return m_menu->triggerBackClose();
+	case FocusNavAction::SectionPrev:
+	case FocusNavAction::SectionNext: {
+		// Menu-level section cycling; the menu decides whether it has
+		// switchable sections (no-op otherwise). Navigation owns these
+		// bindings, so the event is consumed either way — like movement
+		// events, which are consumed even when no step fires.
+		m_menu->cycleSection(match.action == FocusNavAction::SectionPrev ? -1 : 1);
+		return true;
+	}
 	case FocusNavAction::RightClick:
 	case FocusNavAction::WheelDown:
 	case FocusNavAction::ShiftActivate: {

@@ -22,7 +22,12 @@ static const std::array input_settings = {
 	"gamepad_menu_nav_left",
 	"gamepad_menu_nav_right",
 	"gamepad_menu_activate",
-	"gamepad_menu_back"
+	"gamepad_menu_back",
+	"gamepad_menu_right_click",
+	"gamepad_menu_wheel_down",
+	"gamepad_menu_shift_click",
+	"gamepad_menu_section_prev",
+	"gamepad_menu_section_next"
 };
 
 InputHandler::InputHandler()

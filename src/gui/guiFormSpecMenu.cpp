@@ -361,6 +361,36 @@ bool GUIFormSpecMenu::handleContainerAction(GamepadContainerAction action, s32 i
 	return false;
 }
 
+bool GUIFormSpecMenu::cycleSection(s32 direction)
+{
+	return cycleActiveTab(direction);
+}
+
+bool GUIFormSpecMenu::cycleActiveTab(s32 direction)
+{
+	// Try to find a tab control among our elements (same scan as Ctrl+Tab).
+	for (const FieldSpec &s : m_fields) {
+		if (s.ftype != f_TabHeader)
+			continue;
+
+		IGUIElement *element = getElementFromId(s.fid, true);
+		if (!element || element->getType() != gui::EGUIET_TAB_CONTROL)
+			continue;
+
+		gui::IGUITabControl *tabs = static_cast<gui::IGUITabControl *>(element);
+		s32 num_tabs = tabs->getTabCount();
+		if (num_tabs <= 1)
+			continue;
+
+		s32 active = tabs->getActiveTab();
+		// direction -1: previous tab, +1: next tab (wrap-around).
+		active = (active + direction + num_tabs) % num_tabs;
+		tabs->setActiveTab(active);
+		return true; // handled
+	}
+	return false;
+}
+
 GUITable* GUIFormSpecMenu::getTable(const std::string &tablename)
 {
 	for (auto &table : m_tables) {
@@ -4644,26 +4674,9 @@ bool GUIFormSpecMenu::OnEvent(const SEvent& event)
 		bool shift = event.KeyInput.Shift;
 		bool ctrl = event.KeyInput.Control;
 		if (event.KeyInput.PressedDown && (event.KeyInput.Key == KEY_TAB && ctrl)) {
-			// Try to find a tab control among our elements
-			for (const FieldSpec &s : m_fields) {
-				if (s.ftype != f_TabHeader)
-					continue;
-
-				IGUIElement *element = getElementFromId(s.fid, true);
-				if (!element || element->getType() != gui::EGUIET_TAB_CONTROL)
-					continue;
-
-				gui::IGUITabControl *tabs = static_cast<gui::IGUITabControl *>(element);
-				s32 num_tabs = tabs->getTabCount();
-				if (num_tabs <= 1)
-					continue;
-
-				s32 active = tabs->getActiveTab();
-				// Shift: Previous tab, No shift: Next tab
-				active = (active + (shift ? -1 : 1) + num_tabs) % num_tabs;
-				tabs->setActiveTab(active);
+			// Shift: Previous tab, No shift: Next tab.
+			if (cycleActiveTab(shift ? -1 : 1))
 				return true; // handled
-			}
 		}
 		if (event.KeyInput.PressedDown && (
 				(kp == EscapeKey) ||
