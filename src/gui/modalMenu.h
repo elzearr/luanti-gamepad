@@ -21,6 +21,23 @@ struct PointerAction {
 	bool isRelated(PointerAction other);
 };
 
+/// Container actions a gamepad button can trigger at an activation point
+/// (see GUIModalMenu::getActivationPoints). Each action translates into
+/// synthesized mouse events following the touch precedent, so it lands on
+/// the menu's existing GUI logic without new action code. ActivatePress /
+/// DragMove / ActivateRelease are the three phases of one held activation
+/// (button down, movement while held, button up): a quick tap degenerates to
+/// press+release at the same point, and sweeping while held accumulates the
+/// inventory's left-drag stacks for bulk fills.
+enum class GamepadContainerAction {
+	ActivatePress,   // left press only: whole take / place, row select, drag start
+	DragMove,        // move with left button held: accumulate drag stacks (bulk fill)
+	ActivateRelease, // left release only: finalize the dragged sweep or no-op
+	RightClick,      // right click pair: half take / place 1 / drop 1
+	WheelDown,       // wheel down event: take 1 / +1 held / pull 1
+	ShiftActivate,   // left click pair with Shift: quick-move / ring move
+};
+
 class GUIModalMenu;
 
 class IMenuManager
@@ -68,6 +85,30 @@ public:
 	/// Performs the menu's normal back/close action (the equivalent of
 	/// pressing Escape). Returns false if the menu can't be closed this way.
 	virtual bool triggerBackClose() { return false; }
+
+	/// Ordered absolute center points of this menu's gamepad activation
+	/// targets (container cells, table rows), in navigation order. Focus
+	/// navigation cycles focusable widgets first, then these points; menus
+	/// without containers keep the default empty list. See
+	/// src/gui/focusnavigator.h for how navigation uses them.
+	virtual std::vector<v2s32> getActivationPoints() const { return {}; }
+
+	/// Moves the menu's gamepad activation cursor to target @p index and
+	/// updates hover feedback accordingly (e.g. an inventory slot highlight).
+	/// A negative index clears all such feedback. Default: no-op.
+	virtual void showActivationPoint(s32 index) {}
+
+	/// Performs the menu's container action @p action at activation point
+	/// @p index (see getActivationPoints), through the menu's normal GUI
+	/// paths. Returns false if there is no such target or the action can't
+	/// be performed. Default: no-op for menus without containers.
+	virtual bool handleContainerAction(GamepadContainerAction action, s32 index) { return false; }
+
+	/// Builds the SEvent used by simulateGamepadMouseClick(). Pure function,
+	/// so the synthesized event fields are unit-testable without a GUI
+	/// environment (src/test/client/test_gamepad_translation.cpp).
+	static SEvent makeSimulatedMouseEvent(v2s32 pos, EMOUSE_INPUT_EVENT mouse_event,
+			u32 button_states = 0, f32 wheel = 0.f, bool shift = false);
 #ifdef __ANDROID__
 	virtual void getAndroidUIInput() {};
 	porting::AndroidDialogState getAndroidUIInputState();
@@ -100,6 +141,29 @@ protected:
 
 	virtual bool remapClickOutside(const SEvent &event);
 
+	// Synthesizes one Simulated=true mouse event at @p pos and delivers it
+	// like simulateMouseEvent does, but targeting the element hit at @p pos
+	// instead of the focused widget: gamepad activation must not steal focus
+	// (FocusNavigator owns it), and the inventory/table logic hit-tests the
+	// delivered coordinates. m_pointer is set to @p pos first, exactly like a
+	// touch tap does, because the inventory state machine hit-tests m_pointer
+	// rather than event coordinates (T9 step 0 trace §4).
+	bool simulateGamepadMouseClick(v2s32 pos, EMOUSE_INPUT_EVENT mouse_event,
+			u32 button_states = 0, f32 wheel = 0.f, bool shift = false);
+
+	// Gesture helpers at @p pos. Press/DragMove/Release are the individual
+	// events of one held activation (button down, movement while held, button
+	// up — the touch drag precedent); LeftClick/RightClick compose discrete
+	// press+release pairs and WheelDown a single wheel event. The SDL button
+	// masks stay here next to the touch precedent's own mask usage; menus
+	// above only pick gestures.
+	bool simulateGamepadPress(v2s32 pos);
+	bool simulateGamepadDragMove(v2s32 pos);
+	bool simulateGamepadRelease(v2s32 pos);
+	bool simulateGamepadLeftClick(v2s32 pos, bool shift = false);
+	bool simulateGamepadRightClick(v2s32 pos);
+	bool simulateGamepadWheelDown(v2s32 pos);
+
 private:
 	IMenuManager *m_menumgr;
 	bool m_is_window_focused = false;
@@ -121,6 +185,7 @@ private:
 
 	// Converts touches into clicks.
 	bool simulateMouseEvent(ETOUCH_INPUT_EVENT touch_event, bool second_try=false);
+
 	void enter(gui::IGUIElement *element);
 	void leave();
 

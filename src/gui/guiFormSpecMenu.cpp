@@ -282,6 +282,85 @@ bool GUIFormSpecMenu::triggerBackClose()
 	return m_allowclose;
 }
 
+std::vector<GUIFormSpecMenu::PadTarget> GUIFormSpecMenu::buildPadTargets() const
+{
+	std::vector<PadTarget> targets;
+
+	for (GUIInventoryList *list : m_inventorylists) {
+		s32 start = list->getStartItemIndex();
+		s32 count = list->getVisibleSlotCount();
+		for (s32 i = 0; i < count; i++) {
+			core::rect<s32> rect = list->getSlotRect(start + i);
+			if (rect.getArea() <= 0)
+				continue; // clipped away or out of range
+			targets.push_back({rect.getCenter(), list, start + i});
+		}
+	}
+
+	for (const auto &table : m_tables) {
+		GUITable *gt = table.second;
+		if (!gt)
+			continue;
+		s32 rows = gt->getVisibleRowCount();
+		for (s32 i = 0; i < rows; i++) {
+			v2s32 center;
+			if (gt->getRowCenter(i, &center))
+				targets.push_back({center, nullptr, -1});
+		}
+	}
+
+	return targets;
+}
+
+std::vector<v2s32> GUIFormSpecMenu::getActivationPoints() const
+{
+	std::vector<v2s32> points;
+	for (const PadTarget &target : buildPadTargets())
+		points.push_back(target.center);
+	return points;
+}
+
+void GUIFormSpecMenu::showActivationPoint(s32 index)
+{
+	auto targets = buildPadTargets();
+
+	// Inventory lists show hover on the pointed slot; every other list clears
+	// its hover so exactly one cell is highlighted (the cursor is single-
+	// valued). Table rows get no highlight in this increment.
+	for (GUIInventoryList *list : m_inventorylists) {
+		s32 hovered = -1;
+		if (index >= 0 && index < (s32)targets.size() &&
+				targets[index].list == list)
+			hovered = targets[index].item_i;
+		list->setHoveredIndex(hovered);
+	}
+}
+
+bool GUIFormSpecMenu::handleContainerAction(GamepadContainerAction action, s32 index)
+{
+	auto targets = buildPadTargets();
+	if (index < 0 || index >= (s32)targets.size())
+		return false;
+
+	const v2s32 center = targets[index].center;
+
+	switch (action) {
+	case GamepadContainerAction::ActivatePress:
+		return simulateGamepadPress(center);
+	case GamepadContainerAction::DragMove:
+		return simulateGamepadDragMove(center);
+	case GamepadContainerAction::ActivateRelease:
+		return simulateGamepadRelease(center);
+	case GamepadContainerAction::RightClick:
+		return simulateGamepadRightClick(center);
+	case GamepadContainerAction::WheelDown:
+		return simulateGamepadWheelDown(center);
+	case GamepadContainerAction::ShiftActivate:
+		return simulateGamepadLeftClick(center, true);
+	}
+	return false;
+}
+
 GUITable* GUIFormSpecMenu::getTable(const std::string &tablename)
 {
 	for (auto &table : m_tables) {

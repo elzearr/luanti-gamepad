@@ -260,6 +260,12 @@ public:
 	void setFocusIndicatorVisible(bool visible) override { m_show_focus = visible; }
 	bool triggerBackClose() override;
 
+	// --- Gamepad container activation seam (T9 increment 1) ---
+
+	std::vector<v2s32> getActivationPoints() const override;
+	void showActivationPoint(s32 index) override;
+	bool handleContainerAction(GamepadContainerAction action, s32 index) override;
+
 	void setFocus(const std::string &elementname)
 	{
 		m_focused_element = elementname;
@@ -420,6 +426,19 @@ protected:
 	video::SColor m_default_tooltip_color;
 
 private:
+	/// One gamepad activation target: a container cell or table row that
+	/// activation translates into a click at its center (T9 increment 1).
+	struct PadTarget {
+		v2s32 center;                     // absolute screen center of the target
+		GUIInventoryList *list = nullptr; // owning list, for slot hover feedback
+		s32 item_i = -1;                  // inventory index within the list
+	};
+
+	/// All activation targets in navigation order: visible slots of each
+	/// inventory list (row-major), then rows of each table. Creation order,
+	/// not spatial order — spatial ordering is increment 2 (T-0004).
+	std::vector<PadTarget> buildPadTargets() const;
+
 	IFormSource               *m_form_src;
 	TextDest                  *m_text_dst;
 	std::string                m_last_formname;

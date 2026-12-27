@@ -29,7 +29,9 @@ SEvent makeAxisEvent(GamepadAxis axis, s16 value)
 }
 
 // Bindings mirroring the shipped defaults: D-pad buttons plus left stick
-// axes for movement, South activates, East goes back.
+// axes for movement, South activates, East goes back; West/North are the
+// container right-click/wheel-down actions and LT (axis 4 plus side) is the
+// Shift quick-move action.
 FocusNavBindings makeDefaultLikeBindings()
 {
 	FocusNavBindings bindings;
@@ -39,6 +41,9 @@ FocusNavBindings makeDefaultLikeBindings()
 	bindings.right = { KeyPress("GAMEPAD_BUTTON_14"), KeyPress("GAMEPAD_AXIS_PLUS_0") };
 	bindings.activate = { KeyPress("GAMEPAD_BUTTON_0") };
 	bindings.back = { KeyPress("GAMEPAD_BUTTON_1") };
+	bindings.right_click = { KeyPress("GAMEPAD_BUTTON_2") };
+	bindings.wheel_down = { KeyPress("GAMEPAD_BUTTON_3") };
+	bindings.shift_click = { KeyPress("GAMEPAD_AXIS_PLUS_4") };
 	return bindings;
 }
 
@@ -111,8 +116,8 @@ TEST_CASE("focus nav button mapping", "[focusnavigator]") {
 	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::DPAD_RIGHT, true), bindings)
 			.action == FocusNavAction::Right);
 
-	// Unmapped buttons do nothing.
-	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::NORTH, true), bindings)
+	// Unmapped buttons do nothing (NORTH/WEST are container actions now).
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::LEFT_SHOULDER, true), bindings)
 			.action == FocusNavAction::None);
 	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::START, true), bindings)
 			.action == FocusNavAction::None);
@@ -163,6 +168,28 @@ TEST_CASE("focus nav axis mapping", "[focusnavigator]") {
 
 	// Non-axis events have zero magnitude.
 	CHECK(focusNavAxisMagnitude(makeButtonEvent(GamepadButton::SOUTH, true)) == 0.0f);
+}
+
+TEST_CASE("container action mapping", "[focusnavigator]") {
+	auto bindings = makeDefaultLikeBindings();
+
+	// West/North are digital container actions (right-click / wheel-down).
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::WEST, true), bindings)
+			.action == FocusNavAction::RightClick);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::NORTH, true), bindings)
+			.action == FocusNavAction::WheelDown);
+
+	// LT on the plus side (pulled) matches ShiftActivate with a magnitude.
+	auto shift = matchFocusNavEvent(makeAxisEvent(GamepadAxis::LEFT_TRIGGER, 20000), bindings);
+	CHECK(shift.action == FocusNavAction::ShiftActivate);
+	CHECK(shift.axis_magnitude > 0.6f);
+
+	// Container actions never fire on releases (the held-activation release
+	// is handled separately in FocusNavigator::handleEvent).
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::WEST, false), bindings)
+			.action == FocusNavAction::None);
+	CHECK(matchFocusNavEvent(makeButtonEvent(GamepadButton::NORTH, false), bindings)
+			.action == FocusNavAction::None);
 }
 
 TEST_CASE("gamepad token parsing roundtrip", "[focusnavigator]") {

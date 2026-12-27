@@ -23,8 +23,17 @@ enum class FocusNavAction {
 	Down,
 	Left,
 	Right,
+	// Activate is a widget click in the widget region and a press-and-hold in
+	// the activation-point region: press picks up / starts a drag, movement
+	// while held sweeps cells (DragMove), release finalizes.
 	Activate,
 	Back,
+	// Container actions at the current activation point (T9 increment 1):
+	// routed to the menu's handleContainerAction(), which translates them
+	// into synthesized mouse events at the pointed cell.
+	RightClick,
+	WheelDown,
+	ShiftActivate,
 };
 
 /// Gamepad bindings for menu focus navigation, parsed from the
@@ -36,6 +45,12 @@ struct FocusNavBindings {
 	std::vector<KeyPress> right;
 	std::vector<KeyPress> activate;
 	std::vector<KeyPress> back;
+	// Container actions (T9 increment 1). right_click/wheel_down are digital
+	// only (button tokens); shift_click also accepts axis tokens for analog
+	// triggers, gated by AnalogAxisStepper.
+	std::vector<KeyPress> right_click;
+	std::vector<KeyPress> wheel_down;
+	std::vector<KeyPress> shift_click;
 };
 
 /// Reads the gamepad_menu_* settings. Uses the cached getKeySetting parser,
@@ -51,9 +66,11 @@ struct FocusNavMatch {
 
 /// Matches a gamepad button or axis event against the bindings.
 /// Button events only match while pressed down (releases never re-trigger).
-/// Axis events only match the four movement directions; activate/back are
-/// digital-only. The caller decides whether an axis match actually steps
-/// focus by feeding FocusNavMatch::axis_magnitude to a FocusAxisStepper.
+/// Axis events only match the four movement directions and shift_click
+/// (analog triggers); activate/back/right_click/wheel_down are digital-only.
+/// The caller decides whether an axis match actually steps focus by feeding
+/// FocusNavMatch::axis_magnitude to a FocusAxisStepper (movement) or the raw
+/// signed value to an AnalogAxisStepper (shift_click).
 FocusNavMatch matchFocusNavEvent(const SEvent &event, const FocusNavBindings &bindings);
 
 /// Normalized magnitude (absolute deflection in [0, 1]) of a gamepad axis
@@ -71,6 +88,28 @@ public:
 	/// Feeds a normalized axis magnitude. Returns true when a focus step
 	/// should fire (and disarms until the stick returns near center).
 	bool feed(f32 magnitude);
+
+	void reset() { m_armed = true; }
+
+private:
+	bool m_armed = true;
+};
+
+/// Hysteresis for analog buttons that report as axes (gamepad triggers).
+/// Signed scale, unlike FocusAxisStepper's absolute magnitude: fires once per
+/// full positive excursion (value >= FIRE_THRESHOLD * S16_MAX) and re-arms
+/// when the value drops to/below REARM_THRESHOLD * S16_MAX — including a
+/// trigger that rests at its negative extreme, which is below the re-arm
+/// threshold. This keeps firing correct whether the platform reports a
+/// resting trigger as 0 or as its negative extreme.
+class AnalogAxisStepper {
+public:
+	static constexpr f32 FIRE_THRESHOLD = 0.5f;
+	static constexpr f32 REARM_THRESHOLD = 0.25f;
+
+	/// Feeds a raw signed axis value (S16 range). Returns true when the
+	/// action should fire (and disarms until the axis returns near zero).
+	bool feed(s16 value);
 
 	void reset() { m_armed = true; }
 
@@ -110,12 +149,30 @@ public:
 private:
 	void resetState();
 	void moveFocus(gui::IGUIEnvironment *env, s32 direction);
+	/// Steps the activation cursor while a container activation is held down:
+	/// movement stays inside the activation-point region (clamped, no wrap)
+	/// and synthesizes a drag-move at the new cell, so sweeping across slots
+	/// accumulates the inventory's left-drag stacks (bulk fill).
+	void stepDrag(s32 direction);
 	bool activateFocused(gui::IGUIEnvironment *env);
+	/// Point-region index of the current navigation position (m_nav_index
+	/// minus the widget count). Valid while m_activate_held is set; the
+	/// release path uses it to finalize at the last swept cell.
+	s32 heldPointIndex();
 
 	GUIModalMenu *m_menu = nullptr;
-	s32 m_focus_index = -1;
+	/// Unified navigation index over focusable widgets first, then the menu's
+	/// activation points (GUIModalMenu::getActivationPoints). -1 = nothing
+	/// positioned yet. Widget-territory indices re-sync with env->getFocus();
+	/// activation-point indices don't take Irrlicht focus at all.
+	s32 m_nav_index = -1;
+	/// True between an activation-button press in the point region and its
+	/// release: movement sweeps cells (stepDrag) instead of moving focus, and
+	/// the release finalizes the held drag.
+	bool m_activate_held = false;
 	FocusAxisStepper m_stepper_up;
 	FocusAxisStepper m_stepper_down;
 	FocusAxisStepper m_stepper_left;
 	FocusAxisStepper m_stepper_right;
+	AnalogAxisStepper m_stepper_shift;
 };

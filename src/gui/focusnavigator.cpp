@@ -20,6 +20,9 @@ FocusNavBindings loadFocusNavBindings()
 	bindings.right = getKeySetting("gamepad_menu_nav_right");
 	bindings.activate = getKeySetting("gamepad_menu_activate");
 	bindings.back = getKeySetting("gamepad_menu_back");
+	bindings.right_click = getKeySetting("gamepad_menu_right_click");
+	bindings.wheel_down = getKeySetting("gamepad_menu_wheel_down");
+	bindings.shift_click = getKeySetting("gamepad_menu_shift_click");
 	return bindings;
 }
 
@@ -44,6 +47,12 @@ FocusNavMatch matchFocusNavEvent(const SEvent &event, const FocusNavBindings &bi
 			match.action = FocusNavAction::Activate;
 		else if (CONTAINS(bindings.back, kp))
 			match.action = FocusNavAction::Back;
+		else if (CONTAINS(bindings.right_click, kp))
+			match.action = FocusNavAction::RightClick;
+		else if (CONTAINS(bindings.wheel_down, kp))
+			match.action = FocusNavAction::WheelDown;
+		else if (CONTAINS(bindings.shift_click, kp))
+			match.action = FocusNavAction::ShiftActivate;
 		break;
 	}
 	case EET_GAMEPAD_AXIS_EVENT: {
@@ -57,6 +66,8 @@ FocusNavMatch matchFocusNavEvent(const SEvent &event, const FocusNavBindings &bi
 			match.action = FocusNavAction::Left;
 		else if (CONTAINS(bindings.right, kp))
 			match.action = FocusNavAction::Right;
+		else if (CONTAINS(bindings.shift_click, kp))
+			match.action = FocusNavAction::ShiftActivate;
 		if (match.action != FocusNavAction::None)
 			match.axis_magnitude = focusNavAxisMagnitude(event);
 		break;
@@ -83,6 +94,20 @@ bool FocusAxisStepper::feed(f32 magnitude)
 		return false;
 	}
 	if (m_armed && magnitude >= FIRE_THRESHOLD) {
+		m_armed = false;
+		return true;
+	}
+	return false;
+}
+
+bool AnalogAxisStepper::feed(s16 value)
+{
+	const f32 v = (f32)value;
+	if (v <= REARM_THRESHOLD * (f32)S16_MAX) {
+		m_armed = true;
+		return false;
+	}
+	if (m_armed && v >= FIRE_THRESHOLD * (f32)S16_MAX) {
 		m_armed = false;
 		return true;
 	}
@@ -122,7 +147,22 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		resetState();
 	}
 
-	FocusNavMatch match = matchFocusNavEvent(event, loadFocusNavBindings());
+	FocusNavBindings bindings = loadFocusNavBindings();
+
+	// Releasing the activate button finalizes a held container activation.
+	// Releases never match in matchFocusNavEvent (they must not re-trigger
+	// navigation), so this is checked separately before matching.
+	if (event.EventType == EET_GAMEPAD_BUTTON_EVENT &&
+			!event.GamepadButtonEvent.PressedDown && m_activate_held) {
+		KeyPress kp(event.GamepadButtonEvent);
+		if (CONTAINS(bindings.activate, kp)) {
+			m_activate_held = false;
+			return m_menu->handleContainerAction(GamepadContainerAction::ActivateRelease,
+					heldPointIndex());
+		}
+	}
+
+	FocusNavMatch match = matchFocusNavEvent(event, bindings);
 
 	switch (match.action) {
 	case FocusNavAction::Up:
@@ -146,15 +186,57 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		} else {
 			step = true;
 		}
-		if (step)
-			moveFocus(env, match.action == FocusNavAction::Up ||
-					match.action == FocusNavAction::Left ? -1 : 1);
+		if (step) {
+			s32 direction = match.action == FocusNavAction::Up ||
+					match.action == FocusNavAction::Left ? -1 : 1;
+			if (m_activate_held)
+				stepDrag(direction); // sweep cells while the activation is held
+			else
+				moveFocus(env, direction);
+		}
 		return true;
 	}
-	case FocusNavAction::Activate:
-		return activateFocused(env);
+	case FocusNavAction::Activate: {
+		s32 widget_count = (s32)m_menu->getFocusableElements().size();
+		if (m_nav_index >= 0 && m_nav_index < widget_count)
+			return activateFocused(env);
+
+		// Activation-point region: press-and-hold. The left press happens now
+		// (pickup or drag start), movement while held sweeps cells, and the
+		// release above finalizes — the touch drag translation (T9 step 0 §4).
+		s32 point_idx = m_nav_index - widget_count;
+		if (point_idx < 0 || point_idx >= (s32)m_menu->getActivationPoints().size())
+			return false;
+		m_activate_held = true;
+		return m_menu->handleContainerAction(GamepadContainerAction::ActivatePress,
+				point_idx);
+	}
 	case FocusNavAction::Back:
 		return m_menu->triggerBackClose();
+	case FocusNavAction::RightClick:
+	case FocusNavAction::WheelDown:
+	case FocusNavAction::ShiftActivate: {
+		// Container actions only exist at activation points; elsewhere the
+		// event is left to normal handling.
+		s32 widget_count = (s32)m_menu->getFocusableElements().size();
+		s32 point_idx = m_nav_index - widget_count;
+		if (point_idx < 0 || point_idx >= (s32)m_menu->getActivationPoints().size())
+			return false;
+
+		// An analog shift_click binding (trigger axis) fires once per full
+		// excursion; digital buttons fire on every press.
+		if (match.action == FocusNavAction::ShiftActivate &&
+				event.EventType == EET_GAMEPAD_AXIS_EVENT &&
+				!m_stepper_shift.feed(event.GamepadAxisEvent.Value))
+			return true; // consumed, but the excursion hasn't completed
+
+		GamepadContainerAction action = GamepadContainerAction::RightClick;
+		if (match.action == FocusNavAction::WheelDown)
+			action = GamepadContainerAction::WheelDown;
+		else if (match.action == FocusNavAction::ShiftActivate)
+			action = GamepadContainerAction::ShiftActivate;
+		return m_menu->handleContainerAction(action, point_idx);
+	}
 	case FocusNavAction::None:
 		break;
 	}
@@ -162,42 +244,88 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 	return false;
 }
 
+s32 FocusNavigator::heldPointIndex()
+{
+	return m_nav_index - (s32)m_menu->getFocusableElements().size();
+}
+
 void FocusNavigator::resetState()
 {
-	m_focus_index = -1;
+	m_nav_index = -1;
+	m_activate_held = false;
 	m_stepper_up.reset();
 	m_stepper_down.reset();
 	m_stepper_left.reset();
 	m_stepper_right.reset();
+	m_stepper_shift.reset();
 }
 
 void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 direction)
 {
 	auto elements = m_menu->getFocusableElements();
-	if (elements.empty())
+	auto points = m_menu->getActivationPoints();
+	s32 total = (s32)elements.size() + (s32)points.size();
+	if (total <= 0)
 		return;
 
-	// Re-sync with the actual focus in case it moved via mouse or TAB since
-	// the last navigation step.
-	s32 current = m_focus_index;
-	gui::IGUIElement *focused = env->getFocus();
-	if (current < 0 || current >= (s32)elements.size() || elements[current] != focused) {
-		current = -1;
-		for (size_t i = 0; i < elements.size(); i++) {
-			if (elements[i] == focused) {
-				current = (s32)i;
-				break;
+	// Widget-territory indices re-sync with the actual focus in case it moved
+	// via mouse or TAB since the last navigation step. Activation-point
+	// indices have no Irrlicht focus to re-sync with and are kept as-is.
+	s32 current = m_nav_index;
+	if (current >= 0 && current < (s32)elements.size()) {
+		gui::IGUIElement *focused = env->getFocus();
+		if (elements[current] != focused) {
+			current = -1;
+			for (size_t i = 0; i < elements.size(); i++) {
+				if (elements[i] == focused) {
+					current = (s32)i;
+					break;
+				}
 			}
 		}
+	} else if (current >= (s32)elements.size() && current < total) {
+		// Activation-point region: keep the index.
+	} else {
+		current = -1; // unset or out of range
 	}
 
-	s32 next = nextFocusIndex(current, (s32)elements.size(), direction);
+	s32 next = nextFocusIndex(current, total, direction);
 	if (next < 0)
 		return;
 
-	m_focus_index = next;
-	env->setFocus(elements[next]);
-	m_menu->setFocusIndicatorVisible(true);
+	m_nav_index = next;
+
+	if (next < (s32)elements.size()) {
+		env->setFocus(elements[next]);
+		m_menu->setFocusIndicatorVisible(true);
+		// Back on widgets: clear any cell hover highlight.
+		m_menu->showActivationPoint(-1);
+	} else {
+		m_menu->showActivationPoint(next - (s32)elements.size());
+	}
+}
+
+void FocusNavigator::stepDrag(s32 direction)
+{
+	auto points = m_menu->getActivationPoints();
+	s32 widget_count = (s32)m_menu->getFocusableElements().size();
+	s32 point_idx = m_nav_index - widget_count;
+	if (point_idx < 0 || point_idx >= (s32)points.size()) {
+		// The menu lost its targets mid-hold (regenerated or closed): drop
+		// the held state; the pending release finds nothing to finalize.
+		m_activate_held = false;
+		return;
+	}
+
+	// Clamp at the ends of the activation region: a sweep never wraps back
+	// into widgets or around to the other end.
+	s32 next = point_idx + direction;
+	if (next < 0 || next >= (s32)points.size())
+		return;
+
+	m_nav_index = widget_count + next;
+	m_menu->showActivationPoint(next);
+	m_menu->handleContainerAction(GamepadContainerAction::DragMove, next);
 }
 
 bool FocusNavigator::activateFocused(gui::IGUIEnvironment *env)

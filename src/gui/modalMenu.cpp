@@ -201,6 +201,92 @@ bool GUIModalMenu::simulateMouseEvent(ETOUCH_INPUT_EVENT touch_event, bool secon
 	return retval;
 }
 
+SEvent GUIModalMenu::makeSimulatedMouseEvent(v2s32 pos, EMOUSE_INPUT_EVENT mouse_event,
+		u32 button_states, f32 wheel, bool shift)
+{
+	SEvent event{}; // value-initialized, not uninitialized (as in simulateMouseEvent)
+	event.EventType = EET_MOUSE_INPUT_EVENT;
+	event.MouseInput.X = pos.X;
+	event.MouseInput.Y = pos.Y;
+	event.MouseInput.Simulated = true;
+	event.MouseInput.Event = mouse_event;
+	event.MouseInput.ButtonStates = button_states;
+	event.MouseInput.Wheel = wheel;
+	event.MouseInput.Shift = shift;
+	return event;
+}
+
+bool GUIModalMenu::simulateGamepadMouseClick(v2s32 pos, EMOUSE_INPUT_EVENT mouse_event,
+		u32 button_states, f32 wheel, bool shift)
+{
+	// Hit-test source first, exactly like a touch tap does (preprocessEvent).
+	m_pointer = pos;
+
+	SEvent event = makeSimulatedMouseEvent(pos, mouse_event, button_states, wheel, shift);
+
+	if (preprocessEvent(event))
+		return true;
+
+	// Deliver to the element under the point rather than to the focused
+	// widget: activation must not move focus, and the element hit at the cell
+	// center is what the coordinate-driven inventory/table logic needs.
+	// Unhandled events climb the parent chain (IGUIElement::OnEvent forwards
+	// to Parent), so the formspec's own blocks still run.
+	IGUIElement *target = Environment->getRootGUIElement()->getElementFromPoint(pos);
+	if (!target)
+		return false;
+	return target->OnEvent(event);
+}
+
+bool GUIModalMenu::simulateGamepadPress(v2s32 pos)
+{
+	// Left press only, no release: picks up a stack or enters the inventory's
+	// left-drag wait state (BET_LEFT/BET_DOWN in GUIFormSpecMenu); the release
+	// comes later on button-up. Same event shape as a touch tap's
+	// ETIE_PRESSED_DOWN translation.
+	return simulateGamepadMouseClick(pos, EMIE_LMOUSE_PRESSED_DOWN,
+			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
+}
+
+bool GUIModalMenu::simulateGamepadDragMove(v2s32 pos)
+{
+	// Move with the left button held down — exactly what a touch drag does
+	// (ETIE_MOVED -> EMIE_MOUSE_MOVED + left mask in simulateMouseEvent).
+	// Crossing slot borders accumulates the left-drag stacks, so a held
+	// activation can sweep items across many cells (bulk fill).
+	return simulateGamepadMouseClick(pos, EMIE_MOUSE_MOVED,
+			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
+}
+
+bool GUIModalMenu::simulateGamepadRelease(v2s32 pos)
+{
+	// Left release only: finalizes a held drag (distributes the accumulated
+	// stacks to the server) or is a no-op when nothing was picked up.
+	return simulateGamepadMouseClick(pos, EMIE_LMOUSE_LEFT_UP, 0);
+}
+
+bool GUIModalMenu::simulateGamepadLeftClick(v2s32 pos, bool shift)
+{
+	// Discrete press+release pair with no intervening move (ShiftActivate):
+	// resolves the inventory left-drag wait cleanly (T9 step 0 trace §4),
+	// like a touch tap. Held activations use the primitives above instead.
+	simulateGamepadMouseClick(pos, EMIE_LMOUSE_PRESSED_DOWN,
+			SDL_BUTTON_MASK(SDL_BUTTON_LEFT), 0.f, shift);
+	return simulateGamepadMouseClick(pos, EMIE_LMOUSE_LEFT_UP, 0, 0.f, shift);
+}
+
+bool GUIModalMenu::simulateGamepadRightClick(v2s32 pos)
+{
+	simulateGamepadMouseClick(pos, EMIE_RMOUSE_PRESSED_DOWN,
+			SDL_BUTTON_MASK(SDL_BUTTON_RIGHT));
+	return simulateGamepadMouseClick(pos, EMIE_RMOUSE_LEFT_UP, 0);
+}
+
+bool GUIModalMenu::simulateGamepadWheelDown(v2s32 pos)
+{
+	return simulateGamepadMouseClick(pos, EMIE_MOUSE_WHEEL, 0, -1.f);
+}
+
 void GUIModalMenu::enter(gui::IGUIElement *hovered)
 {
 	if (!hovered)

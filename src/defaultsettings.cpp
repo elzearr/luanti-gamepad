@@ -228,6 +228,9 @@ void set_default_settings()
 	settings->setDefault("gamepad_menu_nav_right", "GAMEPAD_BUTTON_14|GAMEPAD_AXIS_PLUS_0"); // D-Pad Right | Left Joystick right
 	settings->setDefault("gamepad_menu_activate", "GAMEPAD_BUTTON_0"); // Gamepad South (A)
 	settings->setDefault("gamepad_menu_back", "GAMEPAD_BUTTON_1"); // Gamepad East (B)
+	settings->setDefault("gamepad_menu_right_click", "GAMEPAD_BUTTON_2"); // Gamepad West (X)
+	settings->setDefault("gamepad_menu_wheel_down", "GAMEPAD_BUTTON_3"); // Gamepad North (Y)
+	settings->setDefault("gamepad_menu_shift_click", "GAMEPAD_AXIS_PLUS_4"); // Gamepad LT
 
 #ifndef NDEBUG
 	// Default keybinds for quicktune in debug builds

@@ -111,6 +111,10 @@ public:
 	// returns -1 if no item is at pos p
 	s32 getItemIndexAtPos(v2s32 p) const;
 
+	// First inventory index shown by this list window; the visible slots are
+	// [getStartItemIndex(), getStartItemIndex() + getVisibleSlotCount()).
+	s32 getStartItemIndex() const { return m_start_item_i; }
+
 	// Absolute rect of the slot with inventory index @p item_i; empty rect
 	// if the slot is not currently visible (out of range, outside the list
 	// window, or clipped away). Mirrors getItemIndexAtPos()'s grid math so a
