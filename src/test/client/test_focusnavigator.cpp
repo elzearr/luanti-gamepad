@@ -28,8 +28,8 @@ SEvent makeAxisEvent(GamepadAxis axis, s16 value)
 	return event;
 }
 
-// Bindings mirroring the shipped defaults (D5): D-pad buttons plus left
-// stick axes for movement, South activates, East goes back.
+// Bindings mirroring the shipped defaults: D-pad buttons plus left stick
+// axes for movement, South activates, East goes back.
 FocusNavBindings makeDefaultLikeBindings()
 {
 	FocusNavBindings bindings;
@@ -166,7 +166,7 @@ TEST_CASE("focus nav axis mapping", "[focusnavigator]") {
 }
 
 TEST_CASE("gamepad token parsing roundtrip", "[focusnavigator]") {
-	// D4: the navigation settings reuse the standard KeyPress name parser.
+	// The navigation settings reuse the standard KeyPress name parser.
 	CHECK(KeyPress("GAMEPAD_BUTTON_11").sym() == "GAMEPAD_BUTTON_11");
 	CHECK(KeyPress("GAMEPAD_AXIS_MINUS_1").sym() == "GAMEPAD_AXIS_MINUS_1");
 	CHECK(KeyPress("GAMEPAD_AXIS_PLUS_0").sym() == "GAMEPAD_AXIS_PLUS_0");

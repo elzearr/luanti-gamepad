@@ -219,8 +219,9 @@ void set_default_settings()
 	settings->setDefault("keymap_slot32", "");
 
 	// Gamepad menu focus navigation (src/gui/focusnavigator.h).
-	// Movement accepts D-pad buttons and left stick axes; pads whose D-pad is
-	// reported as hat axes (e.g. GameSir T2a under SDL2) navigate via the stick.
+	// Movement accepts D-pad buttons and left stick axes; on pads or backends
+	// where the D-pad is reported as hat axes (and thus dropped), the stick
+	// navigates instead.
 	settings->setDefault("gamepad_menu_nav_up", "GAMEPAD_BUTTON_11|GAMEPAD_AXIS_MINUS_1"); // D-Pad Up | Left Joystick up
 	settings->setDefault("gamepad_menu_nav_down", "GAMEPAD_BUTTON_12|GAMEPAD_AXIS_PLUS_1"); // D-Pad Down | Left Joystick down
 	settings->setDefault("gamepad_menu_nav_left", "GAMEPAD_BUTTON_13|GAMEPAD_AXIS_MINUS_0"); // D-Pad Left | Left Joystick left

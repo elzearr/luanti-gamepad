@@ -4,7 +4,6 @@
 #include "gui/focusnavigator.h"
 
 #include "gui/modalMenu.h"
-#include "settings.h"
 #include "util/basic_macros.h" // CONTAINS
 
 #include <IGUIEnvironment.h>
@@ -73,7 +72,7 @@ f32 focusNavAxisMagnitude(const SEvent &event)
 {
 	if (event.EventType != EET_GAMEPAD_AXIS_EVENT)
 		return 0.f;
-	f32 value = std::abs((f32)event.GamepadAxisEvent.Value) / (f32)INT16_MAX;
+	f32 value = std::abs((f32)event.GamepadAxisEvent.Value) / (f32)S16_MAX;
 	return std::min(value, 1.0f);
 }
 
@@ -105,7 +104,7 @@ s32 nextFocusIndex(s32 current, s32 count, s32 direction)
 }
 
 /*
-	FocusNavigator: GUI-effectful routing (validated manually, T2 checklist)
+	FocusNavigator: GUI-effectful routing (validated manually in-game)
 */
 
 bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
@@ -207,10 +206,10 @@ bool FocusNavigator::activateFocused(gui::IGUIEnvironment *env)
 	if (!focused || !focused->getParent())
 		return false;
 
-	// T2 covers buttons: deliver exactly the GUI event that CGUIButton emits
-	// on a mouse click or Enter/Space release (a button-click equivalent at
-	// the GUI level, per D3 -- no synthetic key events anywhere). Other widget
-	// types are left to normal handling.
+	// Deliver exactly the GUI event that CGUIButton emits on a mouse click or
+	// Enter/Space release (a button-click equivalent at the GUI level -- no
+	// synthetic key events anywhere). Other widget types are left to normal
+	// handling.
 	if (focused->getType() != gui::EGUIET_BUTTON)
 		return false;
 

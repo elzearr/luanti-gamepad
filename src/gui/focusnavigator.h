@@ -6,17 +6,17 @@
 #include "client/keycode.h" // KeyPress; SEvent comes along via IEventReceiver.h
 #include <vector>
 
-/* Gamepad menu focus navigation (decision D3).
+/* Gamepad menu focus navigation.
  *
  * When a modal menu is active, gamepad button/axis events are matched against
- * the gamepad_menu_* settings (D4, parsed with the standard KeyPress parser)
+ * the gamepad_menu_* settings (parsed with the standard KeyPress name parser)
  * and routed to FocusNavigator, which moves CGUIEnvironment::setFocus() along
  * an ordered list of focusable elements exposed by the menu. Activation goes
  * through the focused element's normal GUI action path (button-click
  * equivalent); no synthetic key events are injected anywhere.
  */
 
-/// Actions a gamepad event can be mapped to for menu focus navigation (D5).
+/// Actions a gamepad event can be mapped to for menu focus navigation.
 enum class FocusNavAction {
 	None,
 	Up,
@@ -28,7 +28,7 @@ enum class FocusNavAction {
 };
 
 /// Gamepad bindings for menu focus navigation, parsed from the
-/// gamepad_menu_* settings with the standard KeyPress parser (D4).
+/// gamepad_menu_* settings with the standard KeyPress name parser.
 struct FocusNavBindings {
 	std::vector<KeyPress> up;
 	std::vector<KeyPress> down;
@@ -91,13 +91,13 @@ namespace gui {
 }
 
 /// Routes gamepad events to menu focus navigation while a modal menu is
-/// active (decision D3). Owns the per-menu navigation state; all state is
+/// active. Owns the per-menu navigation state; all state is
 /// reset when the top menu changes or no menu is open, so the navigator is
 /// fully inactive outside menus and in-game pad controls are untouched.
 ///
 /// The matching and stepping logic above is unit-tested; the GUI-effectful
 /// part (moving focus, delivering the activation event) follows the engine's
-/// normal paths and is validated manually per the T2 checklist.
+/// normal GUI paths and is validated through manual in-game testing.
 class FocusNavigator {
 public:
 	/// Handles one gamepad event while @p menu is the top modal menu

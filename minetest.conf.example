@@ -474,6 +474,27 @@
 #    type: key
 # keymap_slot32 =
 
+## Gamepad menu navigation
+
+#    Bindings for navigating menus (main menu, pause menu) with a gamepad.
+#    Each direction accepts several bindings separated by '|'. Movement works
+#    with D-pad buttons or left stick axes; on pads or backends where the
+#    D-pad is reported as hat axes (and thus dropped), the stick navigates.
+#    See https://docs.luanti.org/for-players/controls/
+#    type: key
+# gamepad_menu_nav_up = GAMEPAD_BUTTON_11|GAMEPAD_AXIS_MINUS_1
+# gamepad_menu_nav_down = GAMEPAD_BUTTON_12|GAMEPAD_AXIS_PLUS_1
+# gamepad_menu_nav_left = GAMEPAD_BUTTON_13|GAMEPAD_AXIS_MINUS_0
+# gamepad_menu_nav_right = GAMEPAD_BUTTON_14|GAMEPAD_AXIS_PLUS_0
+
+#    Activate the focused menu element (gamepad South / A by default).
+#    type: key
+# gamepad_menu_activate = GAMEPAD_BUTTON_0
+
+#    Back / close the current menu (gamepad East / B by default).
+#    type: key
+# gamepad_menu_back = GAMEPAD_BUTTON_1
+
 ## Keyboard and Mouse
 
 #    Invert vertical mouse movement.
