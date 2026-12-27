@@ -4,6 +4,7 @@
 #pragma once
 
 #include "client/keycode.h" // KeyPress; SEvent comes along via IEventReceiver.h
+#include "irrlichttypes_bloated.h" // v2s32 for candidate centers
 #include <vector>
 
 /* Gamepad menu focus navigation.
@@ -124,11 +125,20 @@ private:
 	bool m_armed = true;
 };
 
-/// Next focus index with wrap-around. @p direction is +1 (forward) or -1
-/// (backward); @p current == -1 (or out of range) means no element is focused
-/// yet, in which case the first step lands on the start (forward) or the end
-/// (backward) of the list. Returns -1 if there are no elements.
-s32 nextFocusIndex(s32 current, s32 count, s32 direction);
+/// Spatial focus selection: picks the candidate whose center lies in the
+/// pressed half-plane and is closest along it, with a penalty on cross-axis
+/// offset so aligned elements win over nearer diagonals. Exactly one of
+/// @p dx / @p dy must be nonzero (4-way directions). Returns the index of the
+/// best candidate in @p centers, or -1 when nothing lies in that half-plane
+/// (the layout edge: navigation does not wrap around). Candidates sharing the
+/// current center never qualify; ties break toward the lower index.
+s32 nextFocusSpatialIndex(const std::vector<v2s32> &centers, const v2s32 &current,
+		s32 dx, s32 dy);
+
+/// Index of the first candidate in reading order (topmost row, then leftmost),
+/// used to seed navigation when nothing is positioned yet. Returns -1 for an
+/// empty list.
+s32 readingOrderFirst(const std::vector<v2s32> &centers);
 
 class GUIModalMenu;
 
@@ -155,7 +165,12 @@ public:
 
 private:
 	void resetState();
-	void moveFocus(gui::IGUIEnvironment *env, s32 direction);
+	/// Moves focus to the spatially nearest element/point in the pressed
+	/// direction (T-0004). @p dx / @p dy form a 4-way unit vector. When
+	/// nothing is positioned yet, the first step lands on the reading-order
+	/// first element; at layout edges (no candidate in the half-plane) focus
+	/// does not move — there is no wrap-around.
+	void moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy);
 	/// Steps the activation cursor while a container activation is held down:
 	/// movement stays inside the activation-point region (clamped, no wrap)
 	/// and synthesizes a drag-move at the new cell, so sweeping across slots

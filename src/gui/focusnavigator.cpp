@@ -120,18 +120,41 @@ bool AnalogAxisStepper::feed(s16 value)
 	return false;
 }
 
-s32 nextFocusIndex(s32 current, s32 count, s32 direction)
+s32 nextFocusSpatialIndex(const std::vector<v2s32> &centers, const v2s32 &current,
+		s32 dx, s32 dy)
 {
-	if (count <= 0)
-		return -1;
-	if (current < 0 || current >= count) {
-		// No focus yet: first step lands on an end of the list.
-		return direction < 0 ? count - 1 : 0;
+	// Cross-axis offset counts double: an element nearly aligned with the
+	// pressed direction wins over a nearer but more off-axis one.
+	static constexpr s32 CROSS_WEIGHT = 2;
+
+	const bool vertical = dy != 0;
+	s32 best = -1;
+	s32 best_score = 0;
+	for (size_t i = 0; i < centers.size(); i++) {
+		s32 delta_primary = vertical ? centers[i].Y - current.Y : centers[i].X - current.X;
+		s32 direction_sign = vertical ? dy : dx;
+		if (delta_primary * direction_sign <= 0)
+			continue; // not in the pressed half-plane (or exactly co-located)
+		s32 delta_cross = vertical ? std::abs(centers[i].X - current.X)
+				: std::abs(centers[i].Y - current.Y);
+		s32 score = std::abs(delta_primary) + CROSS_WEIGHT * delta_cross;
+		if (best < 0 || score < best_score) { // ties keep the lower index
+			best = (s32)i;
+			best_score = score;
+		}
 	}
-	s32 next = (current + direction) % count;
-	if (next < 0)
-		next += count;
-	return next;
+	return best;
+}
+
+s32 readingOrderFirst(const std::vector<v2s32> &centers)
+{
+	s32 best = -1;
+	for (size_t i = 0; i < centers.size(); i++) {
+		if (best < 0 || centers[i].Y < centers[best].Y ||
+				(centers[i].Y == centers[best].Y && centers[i].X < centers[best].X))
+			best = (s32)i;
+	}
+	return best;
 }
 
 /*
@@ -193,12 +216,18 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 			step = true;
 		}
 		if (step) {
-			s32 direction = match.action == FocusNavAction::Up ||
-					match.action == FocusNavAction::Left ? -1 : 1;
+			s32 dx = 0, dy = 0;
+			switch (match.action) {
+			case FocusNavAction::Up: dy = -1; break;
+			case FocusNavAction::Down: dy = 1; break;
+			case FocusNavAction::Left: dx = -1; break;
+			case FocusNavAction::Right: dx = 1; break;
+			default: break; // can't happen
+			}
 			if (m_activate_held)
-				stepDrag(direction); // sweep cells while the activation is held
+				stepDrag(dx != 0 ? dx : dy); // sweep cells while the activation is held
 			else
-				moveFocus(env, direction);
+				moveFocus(env, dx, dy);
 		}
 		return true;
 	}
@@ -275,12 +304,23 @@ void FocusNavigator::resetState()
 	m_stepper_shift.reset();
 }
 
-void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 direction)
+void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 {
 	auto elements = m_menu->getFocusableElements();
 	auto points = m_menu->getActivationPoints();
-	s32 total = (s32)elements.size() + (s32)points.size();
-	if (total <= 0)
+
+	// Candidate centers: focusable widgets (absolute rect centers), then the
+	// menu's activation points. Selection is spatial — the nearest candidate
+	// in the pressed half-plane — so navigation follows the visual layout
+	// instead of formspec creation order (T-0004). This works for any menu,
+	// including custom ones whose declaration order differs from their layout.
+	std::vector<v2s32> centers;
+	centers.reserve(elements.size() + points.size());
+	for (gui::IGUIElement *element : elements)
+		centers.push_back(element->getAbsolutePosition().getCenter());
+	for (const v2s32 &point : points)
+		centers.push_back(point);
+	if (centers.empty())
 		return;
 
 	// Widget-territory indices re-sync with the actual focus in case it moved
@@ -298,15 +338,23 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 direction)
 				}
 			}
 		}
-	} else if (current >= (s32)elements.size() && current < total) {
+	} else if (current >= (s32)elements.size() && current < (s32)centers.size()) {
 		// Activation-point region: keep the index.
 	} else {
 		current = -1; // unset or out of range
 	}
 
-	s32 next = nextFocusIndex(current, total, direction);
-	if (next < 0)
-		return;
+	s32 next;
+	if (current < 0 || current >= (s32)centers.size()) {
+		// Nothing positioned yet (first navigation step, or the menu changed
+		// under us): land on the seed itself — topmost, then leftmost — so the
+		// entry point is predictable whatever direction was pressed.
+		next = readingOrderFirst(centers);
+	} else {
+		next = nextFocusSpatialIndex(centers, centers[current], dx, dy);
+		if (next < 0)
+			return; // layout edge: nothing in that half-plane, no wrap-around
+	}
 
 	m_nav_index = next;
 

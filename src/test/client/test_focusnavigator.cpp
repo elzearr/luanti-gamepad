@@ -51,30 +51,67 @@ FocusNavBindings makeDefaultLikeBindings()
 
 }
 
-TEST_CASE("focus navigation index stepping", "[focusnavigator]") {
-	// No elements: never a valid index.
-	CHECK(nextFocusIndex(-1, 0, +1) == -1);
-	CHECK(nextFocusIndex(0, 0, -1) == -1);
+TEST_CASE("spatial focus selection", "[focusnavigator]") {
+	// 3x2 grid of centers, row-major: (0,0) (100,0) (200,0) / (0,100) (100,100) (200,100)
+	const std::vector<v2s32> grid = {
+		v2s32(0, 0), v2s32(100, 0), v2s32(200, 0),
+		v2s32(0, 100), v2s32(100, 100), v2s32(200, 100),
+	};
 
-	// Single element: everything stays on it.
-	CHECK(nextFocusIndex(-1, 1, +1) == 0);
-	CHECK(nextFocusIndex(-1, 1, -1) == 0);
-	CHECK(nextFocusIndex(0, 1, +1) == 0);
-	CHECK(nextFocusIndex(0, 1, -1) == 0);
+	// Empty list: never a valid index.
+	CHECK(nextFocusSpatialIndex({}, v2s32(0, 0), 1, 0) == -1);
+	CHECK(readingOrderFirst({}) == -1);
 
-	// No focus yet: forward lands on the first, backward on the last.
-	CHECK(nextFocusIndex(-1, 3, +1) == 0);
-	CHECK(nextFocusIndex(-1, 3, -1) == 2);
+	// Plain steps along the grid.
+	CHECK(nextFocusSpatialIndex(grid, grid[0], 1, 0) == 1);  // right
+	CHECK(nextFocusSpatialIndex(grid, grid[2], -1, 0) == 1); // left
+	CHECK(nextFocusSpatialIndex(grid, grid[0], 0, 1) == 3);  // down
+	CHECK(nextFocusSpatialIndex(grid, grid[5], 0, -1) == 2); // up
 
-	// Plain steps.
-	CHECK(nextFocusIndex(0, 3, +1) == 1);
-	CHECK(nextFocusIndex(1, 3, -1) == 0);
-	CHECK(nextFocusIndex(2, 3, +1) == 0); // wrap forward
-	CHECK(nextFocusIndex(0, 3, -1) == 2); // wrap backward
+	// Layout edges: nothing in the pressed half-plane, no wrap-around.
+	CHECK(nextFocusSpatialIndex(grid, grid[2], 1, 0) == -1);  // rightmost, press right
+	CHECK(nextFocusSpatialIndex(grid, grid[0], -1, 0) == -1); // leftmost, press left
+	CHECK(nextFocusSpatialIndex(grid, grid[3], 0, 1) == -1);  // bottom row, press down
 
-	// Out-of-range current index is treated as "no focus yet".
-	CHECK(nextFocusIndex(7, 3, +1) == 0);
-	CHECK(nextFocusIndex(-5, 3, -1) == 2);
+	// Aligned beats nearer-but-off-axis: pressing right from (0,0), the
+	// aligned far candidate wins over the close diagonal one.
+	const std::vector<v2s32> mixed = { v2s32(30, 50), v2s32(100, 0) };
+	CHECK(nextFocusSpatialIndex(mixed, v2s32(0, 0), 1, 0) == 1);
+
+	// Ties break toward the lower index: (50,25) and (100,0) both score 100.
+	const std::vector<v2s32> tied = { v2s32(50, 25), v2s32(100, 0) };
+	CHECK(nextFocusSpatialIndex(tied, v2s32(0, 0), 1, 0) == 0);
+
+	// Co-located candidates never qualify (zero primary delta).
+	const std::vector<v2s32> same = { v2s32(50, 50), v2s32(50, 50) };
+	CHECK(nextFocusSpatialIndex(same, v2s32(50, 50), 1, 0) == -1);
+
+	// Reading-order seed: topmost row first, then leftmost within the row.
+	const std::vector<v2s32> messy = { v2s32(300, 10), v2s32(50, 400), v2s32(20, 10) };
+	CHECK(readingOrderFirst(messy) == 2);
+}
+
+TEST_CASE("spatial selection: CEO main-menu scenario", "[focusnavigator]") {
+	// Approximate model of the reported custom Name/Password/Port/Register
+	// menu: links row above the Name field, Password to its right, Register
+	// below, Server List region to the left. The rule must reproduce the
+	// expected directions without any per-menu knowledge.
+	const std::vector<v2s32> menu = {
+		v2s32(200, 50),   // 0: links row (start sign / players / website)
+		v2s32(200, 150),  // 1: Name field
+		v2s32(400, 150),  // 2: Password field
+		v2s32(200, 350),  // 3: Register button
+		v2s32(50, 250),   // 4: Server List region
+	};
+	CHECK(nextFocusSpatialIndex(menu, menu[1], 0, 1) == 3);  // down -> Register
+	CHECK(nextFocusSpatialIndex(menu, menu[1], 0, -1) == 0); // up -> links row
+	CHECK(nextFocusSpatialIndex(menu, menu[1], 1, 0) == 2);  // right -> Password
+	CHECK(nextFocusSpatialIndex(menu, menu[1], -1, 0) == 4); // left -> Server List
+
+	// On the Server List region, up/down cycle rows (servers + refresh).
+	const std::vector<v2s32> list = { v2s32(50, 200), v2s32(50, 260), v2s32(50, 400) };
+	CHECK(nextFocusSpatialIndex(list, list[0], 0, 1) == 1);
+	CHECK(nextFocusSpatialIndex(list, list[1], 0, -1) == 0);
 }
 
 TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {
