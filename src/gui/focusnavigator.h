@@ -83,3 +83,39 @@ private:
 /// yet, in which case the first step lands on the start (forward) or the end
 /// (backward) of the list. Returns -1 if there are no elements.
 s32 nextFocusIndex(s32 current, s32 count, s32 direction);
+
+class GUIModalMenu;
+
+namespace gui {
+	class IGUIEnvironment;
+}
+
+/// Routes gamepad events to menu focus navigation while a modal menu is
+/// active (decision D3). Owns the per-menu navigation state; all state is
+/// reset when the top menu changes or no menu is open, so the navigator is
+/// fully inactive outside menus and in-game pad controls are untouched.
+///
+/// The matching and stepping logic above is unit-tested; the GUI-effectful
+/// part (moving focus, delivering the activation event) follows the engine's
+/// normal paths and is validated manually per the T2 checklist.
+class FocusNavigator {
+public:
+	/// Handles one gamepad event while @p menu is the top modal menu
+	/// (nullptr when no menu is open). @p env is the GUI environment used to
+	/// move focus. Returns true if the event was consumed by navigation;
+	/// false leaves it to normal handling.
+	bool handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
+			const SEvent &event);
+
+private:
+	void resetState();
+	void moveFocus(gui::IGUIEnvironment *env, s32 direction);
+	bool activateFocused(gui::IGUIEnvironment *env);
+
+	GUIModalMenu *m_menu = nullptr;
+	s32 m_focus_index = -1;
+	FocusAxisStepper m_stepper_up;
+	FocusAxisStepper m_stepper_down;
+	FocusAxisStepper m_stepper_left;
+	FocusAxisStepper m_stepper_right;
+};

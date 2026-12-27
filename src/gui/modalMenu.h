@@ -7,6 +7,7 @@
 #include "IGUIElement.h"
 #include "irrlichttypes_bloated.h"
 #include "irr_ptr.h"
+#include <vector>
 
 #ifdef __ANDROID__
 	#include <porting_android.h>
@@ -52,6 +53,21 @@ public:
 	virtual bool preprocessEvent(const SEvent &event);
 	virtual bool OnEvent(const SEvent &event) { return false; };
 	virtual bool pausesGame() { return false; } // Used for pause menu
+
+	// --- Focus navigation seam (see src/gui/focusnavigator.h) ---
+
+	/// Ordered list of elements that focus navigation cycles through, in
+	/// visual order. Menus that don't support focus navigation return the
+	/// default empty list.
+	virtual std::vector<gui::IGUIElement *> getFocusableElements() { return {}; }
+
+	/// Shows or hides the menu's focus indicator (e.g. a focus outline).
+	/// Default: no-op for menus that don't draw one.
+	virtual void setFocusIndicatorVisible(bool visible) {}
+
+	/// Performs the menu's normal back/close action (the equivalent of
+	/// pressing Escape). Returns false if the menu can't be closed this way.
+	virtual bool triggerBackClose() { return false; }
 #ifdef __ANDROID__
 	virtual void getAndroidUIInput() {};
 	porting::AndroidDialogState getAndroidUIInputState();

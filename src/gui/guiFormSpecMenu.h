@@ -255,6 +255,11 @@ public:
 	void removeTooltip();
 	void setInitialFocus();
 
+	// Focus navigation seam (see src/gui/focusnavigator.h)
+	std::vector<gui::IGUIElement *> getFocusableElements() override;
+	void setFocusIndicatorVisible(bool visible) override { m_show_focus = visible; }
+	bool triggerBackClose() override;
+
 	void setFocus(const std::string &elementname)
 	{
 		m_focused_element = elementname;

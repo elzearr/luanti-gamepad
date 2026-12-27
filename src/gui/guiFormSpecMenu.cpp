@@ -257,6 +257,30 @@ void GUIFormSpecMenu::setInitialFocus()
 		Environment->setFocus(children.front());
 }
 
+std::vector<gui::IGUIElement *> GUIFormSpecMenu::getFocusableElements()
+{
+	std::vector<gui::IGUIElement *> elements;
+	for (const FieldSpec &s : m_fields) {
+		gui::IGUIElement *element = getElementFromId(s.fid, true);
+		if (!element || !element->isEnabled() || !element->isVisible())
+			continue;
+		// Only tab-stoppable widgets participate: this matches the keyboard
+		// TAB focus model and excludes scrollbars and containers. m_fields is
+		// in formspec creation order, which is the visual order for menus.
+		if (!element->isTabStop())
+			continue;
+		elements.push_back(element);
+	}
+	return elements;
+}
+
+bool GUIFormSpecMenu::triggerBackClose()
+{
+	// Same normal close path as pressing Escape.
+	tryClose();
+	return true;
+}
+
 GUITable* GUIFormSpecMenu::getTable(const std::string &tablename)
 {
 	for (auto &table : m_tables) {
