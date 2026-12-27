@@ -16,7 +16,13 @@
 static const std::array input_settings = {
 	"keyboard_camera_speed",
 	"joystick_frustum_sensitivity",
-	"repeat_joystick_button_time"
+	"repeat_joystick_button_time",
+	"gamepad_menu_nav_up",
+	"gamepad_menu_nav_down",
+	"gamepad_menu_nav_left",
+	"gamepad_menu_nav_right",
+	"gamepad_menu_activate",
+	"gamepad_menu_back"
 };
 
 InputHandler::InputHandler()
