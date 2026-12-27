@@ -293,7 +293,7 @@ std::vector<GUIFormSpecMenu::PadTarget> GUIFormSpecMenu::buildPadTargets() const
 			core::rect<s32> rect = list->getSlotRect(start + i);
 			if (rect.getArea() <= 0)
 				continue; // clipped away or out of range
-			targets.push_back({rect.getCenter(), list, start + i});
+			targets.push_back({rect.getCenter(), rect, list, start + i});
 		}
 	}
 
@@ -303,9 +303,9 @@ std::vector<GUIFormSpecMenu::PadTarget> GUIFormSpecMenu::buildPadTargets() const
 			continue;
 		s32 rows = gt->getVisibleRowCount();
 		for (s32 i = 0; i < rows; i++) {
-			v2s32 center;
-			if (gt->getRowCenter(i, &center))
-				targets.push_back({center, nullptr, -1});
+			core::rect<s32> rect;
+			if (gt->getRowRect(i, &rect))
+				targets.push_back({rect.getCenter(), rect, nullptr, -1, gt, i});
 		}
 	}
 
@@ -320,19 +320,40 @@ std::vector<v2s32> GUIFormSpecMenu::getActivationPoints() const
 	return points;
 }
 
+std::vector<core::rect<s32>> GUIFormSpecMenu::getActivationRects() const
+{
+	std::vector<core::rect<s32>> rects;
+	for (const PadTarget &target : buildPadTargets())
+		rects.push_back(target.rect);
+	return rects;
+}
+
 void GUIFormSpecMenu::showActivationPoint(s32 index)
 {
 	auto targets = buildPadTargets();
 
-	// Inventory lists show hover on the pointed slot; every other list clears
-	// its hover so exactly one cell is highlighted (the cursor is single-
-	// valued). Table rows get no highlight in this increment.
+	// Inventory lists show hover on the pointed slot; table rows show their
+	// selection highlight. Every other list clears its feedback so exactly one
+	// cell/row is highlighted (the cursor is single-valued).
 	for (GUIInventoryList *list : m_inventorylists) {
 		s32 hovered = -1;
 		if (index >= 0 && index < (s32)targets.size() &&
 				targets[index].list == list)
 			hovered = targets[index].item_i;
 		list->setHoveredIndex(hovered);
+	}
+
+	for (auto &table : m_tables) {
+		GUITable *gt = table.second;
+		if (!gt)
+			continue;
+		s32 selected = 0; // 0 clears the highlight
+		if (index >= 0 && index < (s32)targets.size() && targets[index].table == gt) {
+			s32 abs = gt->getVisibleRowAbsoluteIndex(targets[index].row_i);
+			if (abs >= 0)
+				selected = abs + 1; // setSelected() is 1-based
+		}
+		gt->setSelected(selected);
 	}
 }
 

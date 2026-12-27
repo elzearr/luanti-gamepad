@@ -28,6 +28,19 @@ SEvent makeAxisEvent(GamepadAxis axis, s16 value)
 	return event;
 }
 
+// Candidate with a small square rect around the center (widget-like).
+FocusCandidate pointCandidate(s32 x, s32 y, s32 half = 10)
+{
+	return FocusCandidate{v2s32(x, y), core::rect<s32>(x - half, y - half, x + half, y + half)};
+}
+
+// Candidate with an explicit rect (corner coordinates).
+FocusCandidate rectCandidate(s32 left, s32 top, s32 right, s32 bottom)
+{
+	return FocusCandidate{v2s32((left + right) / 2, (top + bottom) / 2),
+			core::rect<s32>(left, top, right, bottom)};
+}
+
 // Bindings mirroring the shipped defaults: D-pad buttons plus left stick
 // axes for movement, South activates, East goes back; West/North are the
 // container right-click/wheel-down actions, LT (axis 4 plus side) is the
@@ -52,66 +65,149 @@ FocusNavBindings makeDefaultLikeBindings()
 }
 
 TEST_CASE("spatial focus selection", "[focusnavigator]") {
-	// 3x2 grid of centers, row-major: (0,0) (100,0) (200,0) / (0,100) (100,100) (200,100)
-	const std::vector<v2s32> grid = {
-		v2s32(0, 0), v2s32(100, 0), v2s32(200, 0),
-		v2s32(0, 100), v2s32(100, 100), v2s32(200, 100),
+	// 3x2 grid of widgets, row-major: (0,0) (100,0) (200,0) /
+	// (0,100) (100,100) (200,100), each a small square rect.
+	const std::vector<FocusCandidate> grid = {
+		pointCandidate(0, 0), pointCandidate(100, 0), pointCandidate(200, 0),
+		pointCandidate(0, 100), pointCandidate(100, 100), pointCandidate(200, 100),
 	};
 
 	// Empty list: never a valid index.
-	CHECK(nextFocusSpatialIndex({}, v2s32(0, 0), 1, 0) == -1);
+	CHECK(nextFocusSpatialIndex({}, v2s32(0, 0), core::rect<s32>(), 1, 0) == -1);
 	CHECK(readingOrderFirst({}) == -1);
 
 	// Plain steps along the grid.
-	CHECK(nextFocusSpatialIndex(grid, grid[0], 1, 0) == 1);  // right
-	CHECK(nextFocusSpatialIndex(grid, grid[2], -1, 0) == 1); // left
-	CHECK(nextFocusSpatialIndex(grid, grid[0], 0, 1) == 3);  // down
-	CHECK(nextFocusSpatialIndex(grid, grid[5], 0, -1) == 2); // up
+	CHECK(nextFocusSpatialIndex(grid, grid[0].center, grid[0].rect, 1, 0) == 1);  // right
+	CHECK(nextFocusSpatialIndex(grid, grid[2].center, grid[2].rect, -1, 0) == 1); // left
+	CHECK(nextFocusSpatialIndex(grid, grid[0].center, grid[0].rect, 0, 1) == 3);  // down
+	CHECK(nextFocusSpatialIndex(grid, grid[5].center, grid[5].rect, 0, -1) == 2); // up
 
 	// Layout edges: nothing in the pressed half-plane, no wrap-around.
-	CHECK(nextFocusSpatialIndex(grid, grid[2], 1, 0) == -1);  // rightmost, press right
-	CHECK(nextFocusSpatialIndex(grid, grid[0], -1, 0) == -1); // leftmost, press left
-	CHECK(nextFocusSpatialIndex(grid, grid[3], 0, 1) == -1);  // bottom row, press down
+	CHECK(nextFocusSpatialIndex(grid, grid[2].center, grid[2].rect, 1, 0) == -1);  // rightmost, press right
+	CHECK(nextFocusSpatialIndex(grid, grid[0].center, grid[0].rect, -1, 0) == -1); // leftmost, press left
+	CHECK(nextFocusSpatialIndex(grid, grid[3].center, grid[3].rect, 0, 1) == -1);  // bottom row, press down
 
-	// Aligned beats nearer-but-off-axis: pressing right from (0,0), the
-	// aligned far candidate wins over the close diagonal one.
-	const std::vector<v2s32> mixed = { v2s32(30, 50), v2s32(100, 0) };
-	CHECK(nextFocusSpatialIndex(mixed, v2s32(0, 0), 1, 0) == 1);
+	// Tier 1: an aligned same-row candidate beats a nearer diagonal one even
+	// when the diagonal is much closer in primary distance.
+	const std::vector<FocusCandidate> mixed = { pointCandidate(30, 50), pointCandidate(100, 0) };
+	CHECK(nextFocusSpatialIndex(mixed, v2s32(0, 0), core::rect<s32>(-10, -10, 10, 10), 1, 0) == 1);
 
-	// Ties break toward the lower index: (50,25) and (100,0) both score 100.
-	const std::vector<v2s32> tied = { v2s32(50, 25), v2s32(100, 0) };
-	CHECK(nextFocusSpatialIndex(tied, v2s32(0, 0), 1, 0) == 0);
+	// Tier 2 fallback: with nothing aligned, the cross-axis penalty decides —
+	// (30,50) scores 30 + 2*50 = 130, (100,100) scores 100 + 2*100 = 300.
+	const std::vector<FocusCandidate> fallback = { pointCandidate(30, 50), pointCandidate(100, 100) };
+	CHECK(nextFocusSpatialIndex(fallback, v2s32(0, 0), core::rect<s32>(-10, -10, 10, 10), 1, 0) == 0);
+
+	// Tier 1 tie-break: equal primary distance resolves toward the smaller
+	// cross-center offset. Both candidates' bands overlap the tall current
+	// rect; (100,5) is closer to the row center than (100,18).
+	const std::vector<FocusCandidate> tied_primary = {
+		rectCandidate(90, -5, 110, 15), rectCandidate(90, 8, 110, 28),
+	};
+	CHECK(nextFocusSpatialIndex(tied_primary, v2s32(0, 0),
+			core::rect<s32>(-20, -20, 20, 20), 1, 0) == 0);
+
+	// Full ties break toward the lower index.
+	const std::vector<FocusCandidate> tied = { pointCandidate(100, 0), pointCandidate(100, 0) };
+	CHECK(nextFocusSpatialIndex(tied, v2s32(0, 0), core::rect<s32>(-10, -10, 10, 10), 1, 0) == 0);
 
 	// Co-located candidates never qualify (zero primary delta).
-	const std::vector<v2s32> same = { v2s32(50, 50), v2s32(50, 50) };
-	CHECK(nextFocusSpatialIndex(same, v2s32(50, 50), 1, 0) == -1);
+	const std::vector<FocusCandidate> same = { pointCandidate(50, 50), pointCandidate(50, 50) };
+	CHECK(nextFocusSpatialIndex(same, v2s32(50, 50), core::rect<s32>(40, 40, 60, 60), 1, 0) == -1);
 
-	// Reading-order seed: topmost row first, then leftmost within the row.
-	const std::vector<v2s32> messy = { v2s32(300, 10), v2s32(50, 400), v2s32(20, 10) };
+	// Reading-order seed: topmost rect edge first, then leftmost within the row.
+	const std::vector<FocusCandidate> messy = {
+		pointCandidate(300, 10), pointCandidate(50, 400), pointCandidate(20, 10),
+	};
 	CHECK(readingOrderFirst(messy) == 2);
 }
 
-TEST_CASE("spatial selection: CEO main-menu scenario", "[focusnavigator]") {
-	// Approximate model of the reported custom Name/Password/Port/Register
-	// menu: links row above the Name field, Password to its right, Register
-	// below, Server List region to the left. The rule must reproduce the
-	// expected directions without any per-menu knowledge.
-	const std::vector<v2s32> menu = {
-		v2s32(200, 50),   // 0: links row (start sign / players / website)
-		v2s32(200, 150),  // 1: Name field
-		v2s32(400, 150),  // 2: Password field
-		v2s32(200, 350),  // 3: Register button
-		v2s32(50, 250),   // 4: Server List region
+TEST_CASE("spatial selection: stock Online tab (CEO re-validation)", "[focusnavigator]") {
+	// Geometry transcribed from builtin/mainmenu/tab_online.lua (formspec
+	// units x100), including the selected-server overlay. Candidates are in
+	// formspec creation order — widgets first, then table rows appended as
+	// activation points (the navigator's ordering). The description textarea
+	// is not a candidate: it has no field name, so it isn't writable and thus
+	// not a tab stop.
+	std::vector<FocusCandidate> menu = {
+		rectCandidate(25, 25, 725, 100),     // 0: te_search
+		rectCandidate(725, 25, 800, 100),    // 1: btn_mp_search
+		rectCandidate(800, 25, 875, 100),    // 2: btn_mp_clear
+		rectCandidate(875, 25, 950, 100),    // 3: btn_mp_refresh
+		rectCandidate(1000, 50, 1400, 125),  // 4: te_address
+		rectCandidate(1400, 50, 1525, 125),  // 5: te_port
+		rectCandidate(1000, 500, 1262, 575), // 6: te_name
+		rectCandidate(1262, 500, 1525, 575), // 7: te_pwd
+		rectCandidate(1000, 600, 1250, 675), // 8: btn_mp_register
+		rectCandidate(1275, 600, 1525, 675), // 9: btn_mp_login
+		rectCandidate(1325, 130, 1375, 180), // 10: btn_server_url (overlay)
+		rectCandidate(1375, 130, 1425, 180), // 11: btn_view_mods (overlay)
+		rectCandidate(1425, 130, 1475, 180), // 12: btn_view_clients (overlay)
+		rectCandidate(1475, 130, 1525, 180), // 13: btn_add_favorite (overlay)
+		rectCandidate(25, 100, 950, 680),    // 14: servers table widget
 	};
-	CHECK(nextFocusSpatialIndex(menu, menu[1], 0, 1) == 3);  // down -> Register
-	CHECK(nextFocusSpatialIndex(menu, menu[1], 0, -1) == 0); // up -> links row
-	CHECK(nextFocusSpatialIndex(menu, menu[1], 1, 0) == 2);  // right -> Password
-	CHECK(nextFocusSpatialIndex(menu, menu[1], -1, 0) == 4); // left -> Server List
+	// Server rows: row height ~50, bands [100+50i, 150+50i], full table width.
+	for (s32 i = 0; i < 11; i++)
+		menu.push_back(rectCandidate(25, 100 + 50 * i, 950, 150 + 50 * i)); // 15..25
 
-	// On the Server List region, up/down cycle rows (servers + refresh).
-	const std::vector<v2s32> list = { v2s32(50, 200), v2s32(50, 260), v2s32(50, 400) };
-	CHECK(nextFocusSpatialIndex(list, list[0], 0, 1) == 1);
-	CHECK(nextFocusSpatialIndex(list, list[1], 0, -1) == 0);
+	// Bug 1 (reproduced): from Port, the old center-only scoring picked the
+	// overlay URL button below-left (|1350-1462| + 2*|155-87| = 248) over
+	// Address (262). Banding excludes it — its band [130,180] doesn't overlap
+	// the port row [50,125] — so left stays in-row.
+	CHECK(nextFocusSpatialIndex(menu, menu[5].center, menu[5].rect, -1, 0) == 4);
+	// From Address, left reaches Refresh (same row), not anything below.
+	CHECK(nextFocusSpatialIndex(menu, menu[4].center, menu[4].rect, -1, 0) == 3);
+
+	// Bug 2 (reproduced): from Register, the old scoring picked Name
+	// (0.06 + 2*1.0 = 2.06 units) over the same-row Login (2.75). Banding
+	// keeps the move in-row.
+	CHECK(nextFocusSpatialIndex(menu, menu[8].center, menu[8].rect, 1, 0) == 9);
+	CHECK(nextFocusSpatialIndex(menu, menu[9].center, menu[9].rect, -1, 0) == 8);
+
+	// Target model: down from the search/X/Refresh row enters the server list.
+	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, 1) == 15);
+
+	// The "Website" button: down from the address row lands on the overlay
+	// URL button when a server is selected (same-column alignment; it wins
+	// the primary tie with btn_view_mods on cross-center offset).
+	CHECK(nextFocusSpatialIndex(menu, menu[4].center, menu[4].rect, 0, 1) == 10);
+
+	// Target model: left from Name reaches the server list — the row whose
+	// center is nearest the field's row wins the primary tie.
+	CHECK(nextFocusSpatialIndex(menu, menu[6].center, menu[6].rect, -1, 0) == 23);
+
+	// Up/down cycle through rows one by one (same column, nearest band).
+	CHECK(nextFocusSpatialIndex(menu, menu[15].center, menu[15].rect, 0, 1) == 16);
+	CHECK(nextFocusSpatialIndex(menu, menu[16].center, menu[16].rect, 0, -1) == 15);
+
+	// Up from the first row exits to the search field above (nearest aligned
+	// candidate; it wins the primary tie with the X/Refresh buttons on
+	// cross-center offset).
+	CHECK(nextFocusSpatialIndex(menu, menu[15].center, menu[15].rect, 0, -1) == 0);
+
+	// Layout edge: nothing above the search row.
+	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, -1) == -1);
+}
+
+TEST_CASE("spatial selection: stock Content/Local tab list and action row", "[focusnavigator]") {
+	// Same shape on both tabs: a package/world list (table) with an action
+	// button directly below it — tab_content.lua's ContentDB button under the
+	// package table, tab_local.lua's Delete/Select Mods/New row under the
+	// world textlist. Geometry x100 from the Lua sources.
+	std::vector<FocusCandidate> menu = {
+		rectCandidate(40, 100, 670, 560), // 0: list widget
+	};
+	for (s32 i = 0; i < 9; i++)
+		menu.push_back(rectCandidate(40, 100 + 50 * i, 670, 150 + 50 * i)); // 1..9: rows
+	menu.push_back(rectCandidate(40, 580, 670, 670)); // 10: action button below
+
+	// Seed lands on the list widget (topmost edge, leftmost tie).
+	CHECK(readingOrderFirst(menu) == 0);
+
+	// Down from the bottom row reaches the action button (same column).
+	CHECK(nextFocusSpatialIndex(menu, menu[9].center, menu[9].rect, 0, 1) == 10);
+
+	// The list top is a layout edge: nothing above the first row.
+	CHECK(nextFocusSpatialIndex(menu, menu[1].center, menu[1].rect, 0, -1) == -1);
 }
 
 TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {

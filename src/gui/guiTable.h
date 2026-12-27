@@ -129,6 +129,21 @@ public:
 	// @p visible_row_i. Used for gamepad row activation.
 	bool getRowCenter(s32 visible_row_i, v2s32 *out) const;
 
+	// Absolute rect of the visible row @p visible_row_i: full table width,
+	// one row band tall around getRowCenter(). False if out of range. Used
+	// for spatial focus alignment (T-0004).
+	bool getRowRect(s32 visible_row_i, core::rect<s32> *out) const;
+
+	// Absolute (0-based) index of the row visible at @p visible_row_i, or -1
+	// if out of range. Lets activation targets translate into selection state
+	// (setSelected() is 1-based). Used for gamepad row feedback (T-0004).
+	s32 getVisibleRowAbsoluteIndex(s32 visible_row_i) const
+	{
+		if (visible_row_i < 0 || visible_row_i >= (s32)m_visible_rows.size())
+			return -1;
+		return m_visible_rows[visible_row_i];
+	}
+
 	// Pure math behind getRowCenter(): Y center of the visible row with
 	// index @p visible_row_index, given the element's absolute top edge,
 	// current scroll position and row height. Inverse of getRowAt();

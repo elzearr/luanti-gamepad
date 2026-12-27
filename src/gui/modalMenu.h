@@ -93,6 +93,12 @@ public:
 	/// src/gui/focusnavigator.h for how navigation uses them.
 	virtual std::vector<v2s32> getActivationPoints() const { return {}; }
 
+	/// Absolute rects of the same activation targets as getActivationPoints(),
+	/// parallel and same length. Spatial focus selection uses them for row/
+	/// column alignment (T-0004 increment 2); menus without containers keep
+	/// the default empty list.
+	virtual std::vector<core::rect<s32>> getActivationRects() const { return {}; }
+
 	/// Moves the menu's gamepad activation cursor to target @p index and
 	/// updates hover feedback accordingly (e.g. an inventory slot highlight).
 	/// A negative index clears all such feedback. Default: no-op.

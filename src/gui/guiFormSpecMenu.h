@@ -263,6 +263,7 @@ public:
 	// --- Gamepad container activation seam (T9 increment 1) ---
 
 	std::vector<v2s32> getActivationPoints() const override;
+	std::vector<core::rect<s32>> getActivationRects() const override;
 	void showActivationPoint(s32 index) override;
 	bool handleContainerAction(GamepadContainerAction action, s32 index) override;
 
@@ -434,8 +435,11 @@ private:
 	/// activation translates into a click at its center (T9 increment 1).
 	struct PadTarget {
 		v2s32 center;                     // absolute screen center of the target
+		core::rect<s32> rect;             // absolute rect, for spatial alignment (T-0004)
 		GUIInventoryList *list = nullptr; // owning list, for slot hover feedback
 		s32 item_i = -1;                  // inventory index within the list
+		GUITable *table = nullptr;        // owning table, for row selection feedback
+		s32 row_i = -1;                   // visible row index within the table
 	};
 
 	/// All activation targets in navigation order: visible slots of each

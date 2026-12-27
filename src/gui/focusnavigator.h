@@ -5,6 +5,7 @@
 
 #include "client/keycode.h" // KeyPress; SEvent comes along via IEventReceiver.h
 #include "irrlichttypes_bloated.h" // v2s32 for candidate centers
+#include <rect.h> // core::rect for candidate alignment rects (T-0004)
 #include <vector>
 
 /* Gamepad menu focus navigation.
@@ -125,20 +126,35 @@ private:
 	bool m_armed = true;
 };
 
-/// Spatial focus selection: picks the candidate whose center lies in the
-/// pressed half-plane and is closest along it, with a penalty on cross-axis
-/// offset so aligned elements win over nearer diagonals. Exactly one of
-/// @p dx / @p dy must be nonzero (4-way directions). Returns the index of the
-/// best candidate in @p centers, or -1 when nothing lies in that half-plane
-/// (the layout edge: navigation does not wrap around). Candidates sharing the
-/// current center never qualify; ties break toward the lower index.
-s32 nextFocusSpatialIndex(const std::vector<v2s32> &centers, const v2s32 &current,
+/// One spatial navigation candidate: a focusable widget or activation target,
+/// with its absolute rect for row/column alignment (T-0004 increment 2).
+struct FocusCandidate {
+	v2s32 center;         // absolute screen center
+	core::rect<s32> rect; // absolute rect
+};
+
+/// Spatial focus selection in two tiers. Exactly one of @p dx / @p dy must be
+/// nonzero (4-way directions); candidates outside the pressed half-plane never
+/// qualify, so navigation does not wrap around at layout edges (returns -1).
+/// Candidates sharing the current center never qualify (zero primary delta).
+///
+/// Tier 1 (aligned): candidates whose cross-axis rect band strictly overlaps
+/// the current widget's band — same row for horizontal moves, same column for
+/// vertical ones. Menus are laid out in rows and columns, so an aligned
+/// candidate is what "left/right/up/down" means; the nearest wins on primary
+/// distance, ties toward the smaller cross-center offset, then the lower index.
+///
+/// Tier 2 (fallback, only when nothing is aligned): half-plane nearest with a
+/// double-weighted cross-axis penalty, so an element nearly in line still beats
+/// a nearer but far-off-axis one.
+s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
+		const v2s32 &current_center, const core::rect<s32> &current_rect,
 		s32 dx, s32 dy);
 
-/// Index of the first candidate in reading order (topmost row, then leftmost),
-/// used to seed navigation when nothing is positioned yet. Returns -1 for an
-/// empty list.
-s32 readingOrderFirst(const std::vector<v2s32> &centers);
+/// Index of the first candidate in reading order (topmost rect edge, then
+/// leftmost), used to seed navigation when nothing is positioned yet.
+/// Returns -1 for an empty list.
+s32 readingOrderFirst(const std::vector<FocusCandidate> &candidates);
 
 class GUIModalMenu;
 

@@ -4,6 +4,8 @@
 #include "gui/focusnavigator.h"
 
 #include "gui/modalMenu.h"
+#include "log.h"      // infostream for the optional geometry dump
+#include "settings.h" // gamepad_menu_nav_debug
 #include "util/basic_macros.h" // CONTAINS
 
 #include <IGUIEnvironment.h>
@@ -120,23 +122,63 @@ bool AnalogAxisStepper::feed(s16 value)
 	return false;
 }
 
-s32 nextFocusSpatialIndex(const std::vector<v2s32> &centers, const v2s32 &current,
+s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
+		const v2s32 &current_center, const core::rect<s32> &current_rect,
 		s32 dx, s32 dy)
 {
-	// Cross-axis offset counts double: an element nearly aligned with the
-	// pressed direction wins over a nearer but more off-axis one.
-	static constexpr s32 CROSS_WEIGHT = 2;
-
 	const bool vertical = dy != 0;
+	const s32 direction_sign = vertical ? dy : dx;
+
+	// Tier 1: same row (horizontal move) / same column (vertical move).
+	// "Same" means the candidate's cross-axis rect band strictly overlaps the
+	// current widget's band. Menus are laid out in rows and columns, so an
+	// aligned candidate is what the pressed direction means; nearest wins on
+	// primary distance, ties toward the smaller cross-center offset.
 	s32 best = -1;
-	s32 best_score = 0;
-	for (size_t i = 0; i < centers.size(); i++) {
-		s32 delta_primary = vertical ? centers[i].Y - current.Y : centers[i].X - current.X;
-		s32 direction_sign = vertical ? dy : dx;
+	s32 best_primary = 0;
+	s32 best_cross_center = 0;
+	for (size_t i = 0; i < candidates.size(); i++) {
+		const FocusCandidate &c = candidates[i];
+		s32 delta_primary = vertical ? c.center.Y - current_center.Y
+				: c.center.X - current_center.X;
 		if (delta_primary * direction_sign <= 0)
 			continue; // not in the pressed half-plane (or exactly co-located)
-		s32 delta_cross = vertical ? std::abs(centers[i].X - current.X)
-				: std::abs(centers[i].Y - current.Y);
+
+		s32 cand_lo = vertical ? c.rect.UpperLeftCorner.X : c.rect.UpperLeftCorner.Y;
+		s32 cand_hi = vertical ? c.rect.LowerRightCorner.X : c.rect.LowerRightCorner.Y;
+		s32 cur_lo = vertical ? current_rect.UpperLeftCorner.X : current_rect.UpperLeftCorner.Y;
+		s32 cur_hi = vertical ? current_rect.LowerRightCorner.X : current_rect.LowerRightCorner.Y;
+		if (cand_hi <= cur_lo || cand_lo >= cur_hi)
+			continue; // bands don't overlap: not on the same row/column
+
+		s32 primary_dist = delta_primary * direction_sign;
+		s32 cross_center = vertical ? std::abs(c.center.X - current_center.X)
+				: std::abs(c.center.Y - current_center.Y);
+		if (best < 0 || primary_dist < best_primary ||
+				(primary_dist == best_primary && cross_center < best_cross_center)) {
+			best = (s32)i;
+			best_primary = primary_dist;
+			best_cross_center = cross_center;
+		}
+	}
+	if (best >= 0)
+		return best;
+
+	// Tier 2 (fallback): nothing aligned — half-plane nearest with the
+	// cross-axis penalty. Cross-axis offset counts double: an element nearly
+	// aligned with the pressed direction wins over a nearer but more off-axis one.
+	static constexpr s32 CROSS_WEIGHT = 2;
+
+	best = -1;
+	s32 best_score = 0;
+	for (size_t i = 0; i < candidates.size(); i++) {
+		const FocusCandidate &c = candidates[i];
+		s32 delta_primary = vertical ? c.center.Y - current_center.Y
+				: c.center.X - current_center.X;
+		if (delta_primary * direction_sign <= 0)
+			continue;
+		s32 delta_cross = vertical ? std::abs(c.center.X - current_center.X)
+				: std::abs(c.center.Y - current_center.Y);
 		s32 score = std::abs(delta_primary) + CROSS_WEIGHT * delta_cross;
 		if (best < 0 || score < best_score) { // ties keep the lower index
 			best = (s32)i;
@@ -146,12 +188,14 @@ s32 nextFocusSpatialIndex(const std::vector<v2s32> &centers, const v2s32 &curren
 	return best;
 }
 
-s32 readingOrderFirst(const std::vector<v2s32> &centers)
+s32 readingOrderFirst(const std::vector<FocusCandidate> &candidates)
 {
 	s32 best = -1;
-	for (size_t i = 0; i < centers.size(); i++) {
-		if (best < 0 || centers[i].Y < centers[best].Y ||
-				(centers[i].Y == centers[best].Y && centers[i].X < centers[best].X))
+	for (size_t i = 0; i < candidates.size(); i++) {
+		if (best < 0 ||
+				candidates[i].rect.UpperLeftCorner.Y < candidates[best].rect.UpperLeftCorner.Y ||
+				(candidates[i].rect.UpperLeftCorner.Y == candidates[best].rect.UpperLeftCorner.Y &&
+					candidates[i].rect.UpperLeftCorner.X < candidates[best].rect.UpperLeftCorner.X))
 			best = (s32)i;
 	}
 	return best;
@@ -308,19 +352,28 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 {
 	auto elements = m_menu->getFocusableElements();
 	auto points = m_menu->getActivationPoints();
+	auto rects = m_menu->getActivationRects();
 
-	// Candidate centers: focusable widgets (absolute rect centers), then the
-	// menu's activation points. Selection is spatial — the nearest candidate
-	// in the pressed half-plane — so navigation follows the visual layout
-	// instead of formspec creation order (T-0004). This works for any menu,
-	// including custom ones whose declaration order differs from their layout.
-	std::vector<v2s32> centers;
-	centers.reserve(elements.size() + points.size());
-	for (gui::IGUIElement *element : elements)
-		centers.push_back(element->getAbsolutePosition().getCenter());
-	for (const v2s32 &point : points)
-		centers.push_back(point);
-	if (centers.empty())
+	// Candidates: focusable widgets (absolute rects), then the menu's
+	// activation points with their rects. Selection is spatial and
+	// alignment-aware (T-0004 increment 2): same-row/column candidates win for
+	// horizontal/vertical moves, so navigation follows how menus are laid out
+	// instead of formspec creation order — no per-menu knowledge anywhere.
+	std::vector<FocusCandidate> candidates;
+	candidates.reserve(elements.size() + points.size());
+	for (gui::IGUIElement *element : elements) {
+		core::rect<s32> rect = element->getAbsolutePosition();
+		candidates.push_back({rect.getCenter(), rect});
+	}
+	for (size_t i = 0; i < points.size(); i++) {
+		// getActivationRects() is parallel to getActivationPoints(); a missing
+		// rect degrades to a point-sized one, which never aligns and only
+		// competes in the fallback tier.
+		core::rect<s32> rect = i < rects.size() ? rects[i]
+				: core::rect<s32>(points[i].X, points[i].Y, points[i].X, points[i].Y);
+		candidates.push_back({points[i], rect});
+	}
+	if (candidates.empty())
 		return;
 
 	// Widget-territory indices re-sync with the actual focus in case it moved
@@ -338,23 +391,40 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 				}
 			}
 		}
-	} else if (current >= (s32)elements.size() && current < (s32)centers.size()) {
+	} else if (current >= (s32)elements.size() && current < (s32)candidates.size()) {
 		// Activation-point region: keep the index.
 	} else {
 		current = -1; // unset or out of range
 	}
 
 	s32 next;
-	if (current < 0 || current >= (s32)centers.size()) {
+	if (current < 0 || current >= (s32)candidates.size()) {
 		// Nothing positioned yet (first navigation step, or the menu changed
 		// under us): land on the seed itself — topmost, then leftmost — so the
 		// entry point is predictable whatever direction was pressed.
-		next = readingOrderFirst(centers);
+		next = readingOrderFirst(candidates);
 	} else {
-		next = nextFocusSpatialIndex(centers, centers[current], dx, dy);
-		if (next < 0)
-			return; // layout edge: nothing in that half-plane, no wrap-around
+		next = nextFocusSpatialIndex(candidates, candidates[current].center,
+				candidates[current].rect, dx, dy);
 	}
+
+	if (g_settings->getBool("gamepad_menu_nav_debug")) {
+		// Validation aid: dump the candidate geometry and the chosen index so
+		// runtime layouts can be checked against expectations without guessing.
+		infostream << "[focusnav] step (" << dx << "," << dy << ") from #" << current
+				<< " -> #" << next << "\n";
+		for (size_t i = 0; i < candidates.size(); i++) {
+			const FocusCandidate &c = candidates[i];
+			infostream << "[focusnav]   #" << i
+					<< " center=(" << c.center.X << "," << c.center.Y << ")"
+					<< " rect=[" << c.rect.UpperLeftCorner.X << ","
+					<< c.rect.UpperLeftCorner.Y << ";" << c.rect.LowerRightCorner.X
+					<< "," << c.rect.LowerRightCorner.Y << "]\n";
+		}
+	}
+
+	if (next < 0)
+		return; // layout edge: nothing in that half-plane, no wrap-around
 
 	m_nav_index = next;
 

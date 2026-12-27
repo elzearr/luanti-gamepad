@@ -233,6 +233,7 @@ void set_default_settings()
 	settings->setDefault("gamepad_menu_shift_click", "GAMEPAD_AXIS_PLUS_4"); // Gamepad LT
 	settings->setDefault("gamepad_menu_section_prev", "GAMEPAD_BUTTON_9"); // Gamepad LB
 	settings->setDefault("gamepad_menu_section_next", "GAMEPAD_BUTTON_10"); // Gamepad RB
+	settings->setDefault("gamepad_menu_nav_debug", "false"); // Log navigation candidate geometry (validation aid)
 
 #ifndef NDEBUG
 	// Default keybinds for quicktune in debug builds

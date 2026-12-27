@@ -970,6 +970,18 @@ bool GUITable::getRowCenter(s32 visible_row_i, v2s32 *out) const
 	return true;
 }
 
+bool GUITable::getRowRect(s32 visible_row_i, core::rect<s32> *out) const
+{
+	v2s32 center;
+	if (!getRowCenter(visible_row_i, &center))
+		return false;
+
+	const s32 half = m_rowheight / 2;
+	*out = core::rect<s32>(AbsoluteRect.UpperLeftCorner.X, center.Y - half,
+			AbsoluteRect.LowerRightCorner.X, center.Y + half);
+	return true;
+}
+
 s32 GUITable::allocString(const std::string &text)
 {
 	auto it = m_alloc_strings.find(text);
