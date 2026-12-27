@@ -218,6 +218,16 @@ void set_default_settings()
 	settings->setDefault("keymap_slot31", "");
 	settings->setDefault("keymap_slot32", "");
 
+	// Gamepad menu focus navigation (src/gui/focusnavigator.h).
+	// Movement accepts D-pad buttons and left stick axes; pads whose D-pad is
+	// reported as hat axes (e.g. GameSir T2a under SDL2) navigate via the stick.
+	settings->setDefault("gamepad_menu_nav_up", "GAMEPAD_BUTTON_11|GAMEPAD_AXIS_MINUS_1"); // D-Pad Up | Left Joystick up
+	settings->setDefault("gamepad_menu_nav_down", "GAMEPAD_BUTTON_12|GAMEPAD_AXIS_PLUS_1"); // D-Pad Down | Left Joystick down
+	settings->setDefault("gamepad_menu_nav_left", "GAMEPAD_BUTTON_13|GAMEPAD_AXIS_MINUS_0"); // D-Pad Left | Left Joystick left
+	settings->setDefault("gamepad_menu_nav_right", "GAMEPAD_BUTTON_14|GAMEPAD_AXIS_PLUS_0"); // D-Pad Right | Left Joystick right
+	settings->setDefault("gamepad_menu_activate", "GAMEPAD_BUTTON_0"); // Gamepad South (A)
+	settings->setDefault("gamepad_menu_back", "GAMEPAD_BUTTON_1"); // Gamepad East (B)
+
 #ifndef NDEBUG
 	// Default keybinds for quicktune in debug builds
 	settings->setDefault("keymap_quicktune_prev", "SYSTEM_SCANCODE_74"); // KEY_HOME
