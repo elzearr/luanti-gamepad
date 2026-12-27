@@ -264,6 +264,16 @@ bool MyEventReceiver::OnEvent(const SEvent &event)
 	if (isMenuActive()) {
 		if (g_touchcontrols)
 			g_touchcontrols->setVisible(false);
+		// Route gamepad events to menu focus navigation while a menu is open.
+		// Only gamepad button/axis events are considered; everything the
+		// navigator doesn't consume falls through unchanged, and keyboard,
+		// mouse and touch paths are untouched by construction.
+		if ((event.EventType == EET_GAMEPAD_BUTTON_EVENT ||
+				event.EventType == EET_GAMEPAD_AXIS_EVENT) &&
+				m_focus_nav.handleEvent(g_menumgr.tryGetTopMenu(),
+						RenderingEngine::get_raw_device()->getGUIEnvironment(),
+						event))
+			return true;
 		// Let the menu handle events, if one is active.
 		return ret;
 	}

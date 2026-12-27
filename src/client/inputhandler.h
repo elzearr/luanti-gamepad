@@ -12,6 +12,7 @@
 #include <set>
 #include <unordered_map>
 #include <utility>
+#include "gui/focusnavigator.h"
 #include "keycode.h"
 #include "settings.h"
 #include "util/string.h"
@@ -181,6 +182,9 @@ private:
 	bool esc_down = false;
 
 	PointerType last_pointer_type = PointerType::Mouse;
+
+	// Gamepad menu focus navigation; only active while a modal menu is open.
+	FocusNavigator m_focus_nav;
 
 	// Relative mouse movement accumulated from mouse events
 	v2s32 mouse_movement;
