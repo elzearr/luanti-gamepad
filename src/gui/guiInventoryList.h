@@ -111,6 +111,25 @@ public:
 	// returns -1 if no item is at pos p
 	s32 getItemIndexAtPos(v2s32 p) const;
 
+	// Absolute rect of the slot with inventory index @p item_i; empty rect
+	// if the slot is not currently visible (out of range, outside the list
+	// window, or clipped away). Mirrors getItemIndexAtPos()'s grid math so a
+	// point inside the returned rect hit-tests back to @p item_i. Used for
+	// gamepad cell activation.
+	core::rect<s32> getSlotRect(s32 item_i) const;
+
+	// Number of slots currently visible in this list window: grid capacity
+	// clamped by the inventory list size, never negative.
+	s32 getVisibleSlotCount() const;
+
+	// Pure grid math behind getSlotRect(): rect of the slot at local grid
+	// index @p local_i (0 = first visible slot) with origin @p base_pos.
+	// Uses the same expressions and truncation as getItemIndexAtPos() so
+	// results stay hit-test consistent; no clipping is applied. Exposed for
+	// unit tests.
+	static core::rect<s32> slotRectForLocalIndex(v2s32 base_pos, v2s32 geom,
+			v2s32 slot_size, v2f32 slot_spacing, s32 local_i);
+
 private:
 	InventoryManager *m_invmgr;
 	const InventoryLocation m_inventoryloc;

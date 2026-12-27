@@ -11,6 +11,7 @@
 
 #include <IGUIElement.h>
 #include <SColor.h>
+#include "irr_v2d.h"
 
 namespace gui {
 	class IGUIFont;
@@ -115,6 +116,25 @@ public:
 	// If given index is not visible at the moment, select its parent
 	// Autoscroll to make the selected row fully visible
 	void setSelected(s32 index);
+
+	// Number of currently visible rows (scroll position applied).
+	s32 getVisibleRowCount() const
+	{
+		return (s32)m_visible_rows.size();
+	}
+
+	// Center point of the visible row @p visible_row_i in absolute screen
+	// coordinates; false if the index is out of range. Mirrors getRowAt()'s
+	// hit-test math (its inverse), so a left click at this point selects
+	// @p visible_row_i. Used for gamepad row activation.
+	bool getRowCenter(s32 visible_row_i, v2s32 *out) const;
+
+	// Pure math behind getRowCenter(): Y center of the visible row with
+	// index @p visible_row_index, given the element's absolute top edge,
+	// current scroll position and row height. Inverse of getRowAt();
+	// exposed for unit tests.
+	static s32 visibleRowCenterY(s32 absolute_top_y, s32 scrollpos,
+			s32 rowheight, s32 visible_row_index);
 
 	//! Sets another skin independent font. If this is set to zero, the button uses the font of the skin.
 	virtual void setOverrideFont(gui::IGUIFont *font = nullptr);

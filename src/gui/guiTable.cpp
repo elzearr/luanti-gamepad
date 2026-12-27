@@ -949,6 +949,27 @@ bool GUITable::OnEvent(const SEvent &event)
 /* GUITable helper functions                                                  */
 /******************************************************************************/
 
+s32 GUITable::visibleRowCenterY(s32 absolute_top_y, s32 scrollpos,
+		s32 rowheight, s32 visible_row_index)
+{
+	// Inverse of getRowAt(): rel_y = y - absolute_top_y - 1 and
+	// i = (rel_y + scrollpos) / rowheight. Half a row height below the
+	// band's top edge lands back on visible_row_index for any scrollpos.
+	return absolute_top_y + 1 + visible_row_index * rowheight
+			- scrollpos + rowheight / 2;
+}
+
+bool GUITable::getRowCenter(s32 visible_row_i, v2s32 *out) const
+{
+	if (!out || visible_row_i < 0 || visible_row_i >= (s32)m_visible_rows.size())
+		return false;
+
+	out->X = AbsoluteRect.getCenter().X;
+	out->Y = visibleRowCenterY(AbsoluteRect.UpperLeftCorner.Y,
+			m_scrollbar->getPos(), m_rowheight, visible_row_i);
+	return true;
+}
+
 s32 GUITable::allocString(const std::string &text)
 {
 	auto it = m_alloc_strings.find(text);

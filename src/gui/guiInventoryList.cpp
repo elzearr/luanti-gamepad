@@ -7,6 +7,7 @@
 #include "drawItemStack.h"
 #include "client/client.h"
 #include "client/renderingengine.h"
+#include "util/basic_macros.h"
 #include <IVideoDriver.h>
 
 GUIInventoryList::GUIInventoryList(gui::IGUIEnvironment *env,
@@ -309,4 +310,47 @@ s32 GUIInventoryList::getItemIndexAtPos(v2s32 p) const
 		return i + m_start_item_i;
 
 	return -1;
+}
+
+core::rect<s32> GUIInventoryList::getSlotRect(s32 item_i) const
+{
+	const Inventory *inv = m_invmgr->getInventory(m_inventoryloc);
+	if (!inv)
+		return core::rect<s32>();
+	const InventoryList *ilist = inv->getList(m_listname);
+	if (!ilist)
+		return core::rect<s32>();
+
+	const s32 local_i = item_i - m_start_item_i;
+	if (local_i < 0 || local_i >= m_geom.X * m_geom.Y ||
+			item_i >= (s32)ilist->getSize())
+		return core::rect<s32>();
+
+	core::rect<s32> rect = slotRectForLocalIndex(AbsoluteRect.UpperLeftCorner,
+			m_geom, m_slot_size, m_slot_spacing, local_i);
+	rect.clipAgainst(AbsoluteClippingRect);
+	if (rect.getArea() <= 0)
+		return core::rect<s32>();
+	return rect;
+}
+
+s32 GUIInventoryList::getVisibleSlotCount() const
+{
+	const Inventory *inv = m_invmgr->getInventory(m_inventoryloc);
+	if (!inv)
+		return 0;
+	const InventoryList *ilist = inv->getList(m_listname);
+	if (!ilist)
+		return 0;
+	return MYMAX(0, MYMIN(m_geom.X * m_geom.Y,
+			(s32)ilist->getSize() - m_start_item_i));
+}
+
+core::rect<s32> GUIInventoryList::slotRectForLocalIndex(v2s32 base_pos,
+		v2s32 geom, v2s32 slot_size, v2f32 slot_spacing, s32 local_i)
+{
+	core::rect<s32> slot_rect(0, 0, slot_size.X, slot_size.Y);
+	v2s32 p0((local_i % geom.X) * slot_spacing.X,
+			(local_i / geom.X) * slot_spacing.Y);
+	return slot_rect + base_pos + p0;
 }
