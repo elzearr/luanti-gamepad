@@ -210,6 +210,18 @@ TEST_CASE("spatial selection: stock Content/Local tab list and action row", "[fo
 	CHECK(nextFocusSpatialIndex(menu, menu[1].center, menu[1].rect, 0, -1) == -1);
 }
 
+TEST_CASE("tab cycling math", "[focusnavigator]") {
+	// Left/right on a focused tab header cycles its tabs, wrapping at both
+	// ends (same convention as LB/RB section cycling).
+	CHECK(cycleTabIndex(0, 3, 1) == 1);
+	CHECK(cycleTabIndex(1, 3, 1) == 2);
+	CHECK(cycleTabIndex(2, 3, 1) == 0); // wraps forward at the last tab
+	CHECK(cycleTabIndex(0, 3, -1) == 2); // wraps backward at the first tab
+	CHECK(cycleTabIndex(1, 3, -1) == 0);
+	CHECK(cycleTabIndex(0, 1, 1) == 0); // single tab stays put
+	CHECK(cycleTabIndex(0, 0, 1) == -1); // nothing to cycle
+}
+
 TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {
 	SECTION("fires once per full excursion") {
 		FocusAxisStepper stepper;

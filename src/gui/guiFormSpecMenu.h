@@ -259,6 +259,7 @@ public:
 	std::vector<gui::IGUIElement *> getFocusableElements() override;
 	void setFocusIndicatorVisible(bool visible) override { m_show_focus = visible; }
 	bool triggerBackClose() override;
+	s32 getFormGeneration() const override { return m_form_generation; }
 
 	// --- Gamepad container activation seam (T9 increment 1) ---
 
@@ -381,6 +382,10 @@ protected:
 	// Default true because we can't control regeneration on resizing, but
 	// we can control cases when the formspec is shown intentionally.
 	bool m_is_form_regenerated = true;
+	// Bumped on every widget rebuild (see regenerateGui). Focus navigation
+	// watches it to reset when the formspec is swapped under an unchanged
+	// menu object — the mainmenu reuses one menu for tabs and dialogs.
+	s32 m_form_generation = 0;
 
 	std::vector<GUIInventoryList *> m_inventorylists;
 	std::vector<ListRingSpec> m_inventory_rings;

@@ -9,6 +9,7 @@
 #include "util/basic_macros.h" // CONTAINS
 
 #include <IGUIEnvironment.h>
+#include <IGUITabControl.h> // tab-header cycling (T-0004)
 
 #include <algorithm>
 #include <cmath>
@@ -201,6 +202,16 @@ s32 readingOrderFirst(const std::vector<FocusCandidate> &candidates)
 	return best;
 }
 
+s32 cycleTabIndex(s32 active, s32 count, s32 direction)
+{
+	if (count <= 0)
+		return -1; // nothing to cycle
+	s32 next = (active + direction) % count;
+	if (next < 0)
+		next += count; // wrap backwards at the first tab
+	return next;
+}
+
 /*
 	FocusNavigator: GUI-effectful routing (validated manually in-game)
 */
@@ -210,13 +221,17 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 {
 	if (!menu || !env) {
 		m_menu = nullptr;
+		m_form_gen = -1;
 		resetState();
 		return false;
 	}
-	if (menu != m_menu) {
+	if (menu != m_menu || menu->getFormGeneration() != m_form_gen) {
 		// The top menu changed (opened, closed or a dialog was stacked on
-		// top): navigation starts over.
+		// top), or the same menu rebuilt its widgets from a new formspec —
+		// the mainmenu reuses one GUIFormSpecMenu for tabs and dialogs, so
+		// the pointer alone doesn't change there: navigation starts over.
 		m_menu = menu;
+		m_form_gen = menu->getFormGeneration();
 		resetState();
 	}
 
@@ -397,6 +412,24 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 		current = -1; // unset or out of range
 	}
 
+	// Tab headers are section switches: left/right on a focused header cycles
+	// its tabs instead of moving focus (gamepad convention; LB/RB keeps
+	// cycling the menu's first header). Focus stays on the header either way,
+	// and setActiveTab fires EGET_TAB_CHANGED so the menu notifies Lua —
+	// exactly the mouse-click path.
+	if (dx != 0 && current >= 0 && current < (s32)elements.size() &&
+			elements[current]->getType() == gui::EGUIET_TAB_CONTROL) {
+		auto *tabs = static_cast<gui::IGUITabControl *>(elements[current]);
+		s32 next_tab = cycleTabIndex(tabs->getActiveTab(), tabs->getTabCount(), dx);
+		if (g_settings->getBool("gamepad_menu_nav_debug"))
+			infostream << "[focusnav] tab cycle from #" << current
+					<< " active=" << tabs->getActiveTab()
+					<< " -> " << next_tab << "\n";
+		if (next_tab >= 0 && next_tab != tabs->getActiveTab())
+			tabs->setActiveTab(next_tab);
+		return; // consumed: focus stays on the header
+	}
+
 	s32 next;
 	if (current < 0 || current >= (s32)candidates.size()) {
 		// Nothing positioned yet (first navigation step, or the menu changed
@@ -464,7 +497,24 @@ void FocusNavigator::stepDrag(s32 direction)
 bool FocusNavigator::activateFocused(gui::IGUIEnvironment *env)
 {
 	gui::IGUIElement *focused = env->getFocus();
-	if (!focused || !focused->getParent())
+	if (!focused)
+		return false;
+
+	// A formspec swap can leave Irrlicht's focus pointing at a destroyed
+	// element (the mainmenu regenerates one menu for every UI change). Only
+	// activate elements that are still in the menu's live candidate list —
+	// pointer comparison only, no dereference of possibly-freed memory.
+	bool live = false;
+	for (gui::IGUIElement *element : m_menu->getFocusableElements()) {
+		if (element == focused) {
+			live = true;
+			break;
+		}
+	}
+	if (!live)
+		return false;
+
+	if (!focused->getParent())
 		return false;
 
 	// Deliver exactly the GUI event that CGUIButton emits on a mouse click or

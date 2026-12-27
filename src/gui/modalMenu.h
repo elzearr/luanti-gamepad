@@ -99,6 +99,13 @@ public:
 	/// the default empty list.
 	virtual std::vector<core::rect<s32>> getActivationRects() const { return {}; }
 
+	/// Monotonically increasing counter, bumped every time this menu rebuilds
+	/// its widgets from a (possibly new) formspec. Focus navigation uses it to
+	/// reset when the formspec is swapped under an unchanged menu object — the
+	/// mainmenu reuses one GUIFormSpecMenu for tabs and dialogs, so the menu
+	/// pointer alone doesn't change there. Default: 0 (static).
+	virtual s32 getFormGeneration() const { return 0; }
+
 	/// Moves the menu's gamepad activation cursor to target @p index and
 	/// updates hover feedback accordingly (e.g. an inventory slot highlight).
 	/// A negative index clears all such feedback. Default: no-op.

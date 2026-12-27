@@ -264,10 +264,14 @@ std::vector<gui::IGUIElement *> GUIFormSpecMenu::getFocusableElements()
 		gui::IGUIElement *element = getElementFromId(s.fid, true);
 		if (!element || !element->isEnabled() || !element->isVisible())
 			continue;
-		// Only tab-stoppable widgets participate: this matches the keyboard
-		// TAB focus model and excludes scrollbars and containers. m_fields is
-		// in formspec creation order, which is the visual order for menus.
-		if (!element->isTabStop())
+		// Tab-stoppable widgets participate: this matches the keyboard TAB
+		// focus model and excludes scrollbars and containers. m_fields is in
+		// formspec creation order, which is the visual order for menus.
+		// Tab controls join as navigation candidates even though they don't
+		// take keyboard focus: they are section headers (mainmenu tabs,
+		// content subtabs), and left/right on a focused header cycles its
+		// tabs instead of moving focus (T-0004).
+		if (!element->isTabStop() && element->getType() != gui::EGUIET_TAB_CONTROL)
 			continue;
 		elements.push_back(element);
 	}
@@ -332,9 +336,13 @@ void GUIFormSpecMenu::showActivationPoint(s32 index)
 {
 	auto targets = buildPadTargets();
 
-	// Inventory lists show hover on the pointed slot; table rows show their
-	// selection highlight. Every other list clears its feedback so exactly one
-	// cell/row is highlighted (the cursor is single-valued).
+	// Inventory lists show hover on the pointed slot and clear it everywhere
+	// else (hover is transient). Table rows are different: selection is
+	// stateful — Lua reads it back via get_textlist_index — so a table only
+	// ever gets its selection moved to the focused row, never cleared when
+	// focus leaves the list. Clearing would unmark the player's choice (and
+	// break e.g. "Play" reading the selected world) as soon as focus moves
+	// to a button.
 	for (GUIInventoryList *list : m_inventorylists) {
 		s32 hovered = -1;
 		if (index >= 0 && index < (s32)targets.size() &&
@@ -347,13 +355,11 @@ void GUIFormSpecMenu::showActivationPoint(s32 index)
 		GUITable *gt = table.second;
 		if (!gt)
 			continue;
-		s32 selected = 0; // 0 clears the highlight
 		if (index >= 0 && index < (s32)targets.size() && targets[index].table == gt) {
 			s32 abs = gt->getVisibleRowAbsoluteIndex(targets[index].row_i);
 			if (abs >= 0)
-				selected = abs + 1; // setSelected() is 1-based
+				gt->setSelected(abs + 1); // setSelected() is 1-based
 		}
-		gt->setSelected(selected);
 	}
 }
 
@@ -3347,6 +3353,11 @@ void GUIFormSpecMenu::regenerateGui(v2u32 screensize)
 	if ((screensize.X <= 0) || (screensize.Y <= 0)) {
 		return;
 	}
+
+	// Every rebuild invalidates navigation state: focusnavigator watches this
+	// generation and resets when the formspec is swapped under an unchanged
+	// menu object (the mainmenu reuses one menu for tabs and dialogs).
+	m_form_generation++;
 
 	parserData mydata;
 

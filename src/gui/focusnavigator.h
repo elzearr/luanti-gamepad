@@ -156,6 +156,12 @@ s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 /// Returns -1 for an empty list.
 s32 readingOrderFirst(const std::vector<FocusCandidate> &candidates);
 
+/// Index of the next tab when cycling a tab control's tabs: wraps around at
+/// both ends (like LB/RB section cycling). @p direction must be -1 or +1.
+/// Returns -1 when there is nothing to cycle (@p count <= 0). Used for
+/// left/right on a focused tab header (T-0004).
+s32 cycleTabIndex(s32 active, s32 count, s32 direction);
+
 class GUIModalMenu;
 
 namespace gui {
@@ -199,6 +205,11 @@ private:
 	s32 heldPointIndex();
 
 	GUIModalMenu *m_menu = nullptr;
+	/// Form generation of m_menu when navigation state was last reset
+	/// (GUIModalMenu::getFormGeneration). A change means the menu rebuilt its
+	/// widgets from a new formspec under the same menu object — the mainmenu
+	/// reuses one menu for tabs and dialogs — so navigation starts over.
+	s32 m_form_gen = -1;
 	/// Unified navigation index over focusable widgets first, then the menu's
 	/// activation points (GUIModalMenu::getActivationPoints). -1 = nothing
 	/// positioned yet. Widget-territory indices re-sync with env->getFocus();
