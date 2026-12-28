@@ -265,9 +265,13 @@ public:
 
 	std::vector<v2s32> getActivationPoints() const override;
 	std::vector<core::rect<s32>> getActivationRects() const override;
+	std::vector<bool> getActivationReachable() const override;
 	void showActivationPoint(s32 index) override;
 	void scrollActivationIntoView(s32 index) override;
 	bool handleContainerAction(GamepadContainerAction action, s32 index) override;
+	s32 scrollListAtEdge(s32 point_idx, s32 dy) override;
+	s32 findListExitPoint(s32 point_idx, s32 dy) override;
+	s32 findListJumpTarget(s32 point_idx, s32 direction) override;
 
 	/// Cycles the menu's switchable sections (formspec tabs) by @p direction,
 	/// reusing the Ctrl (+ Shift) + Tab logic. No-op when there are none.
@@ -446,12 +450,21 @@ private:
 		s32 item_i = -1;                  // inventory index within the list
 		GUITable *table = nullptr;        // owning table, for row selection feedback
 		s32 row_i = -1;                   // visible row index within the table
+		/// True when a scroll_container clips the target out of its window
+		/// (invisible, unclickable): kept in the set so point indices stay
+		/// stable across scrolling, but never a spatial target (round 11).
+		bool clipped = false;
 	};
 
-	/// All activation targets in navigation order: visible slots of each
+	/// All activation targets in navigation order: every slot of each
 	/// inventory list (row-major), then rows of each table. Creation order,
 	/// not spatial order — spatial ordering is increment 2 (T-0004).
 	std::vector<PadTarget> buildPadTargets() const;
+
+	/// The scroll_container clipping @p list, if any: walks the list's
+	/// parent chain against the menu's parsed scroll containers (the same
+	/// walk scrollActivationIntoView uses).
+	GUIScrollContainer *owningScrollContainer(GUIInventoryList *list) const;
 
 	/// Cycles the active tab of the first TabControl among m_fields by
 	/// @p direction (-1 previous, +1 next), with wrap-around. Same logic as

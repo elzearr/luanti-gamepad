@@ -607,13 +607,31 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		// Menu-level section cycling. The menu handles a real tab control;
 		// when it has none, fall back to cycling a detected horizontal strip
 		// of similarly-sized buttons (button-based tabs, e.g. Mineclonia's
-		// inventory — round 7). Navigation owns these bindings, so the event
-		// is consumed either way — like movement events, which are consumed
-		// even when no step fires.
+		// inventory — round 7); when it has neither, cycle the menu's
+		// inventory lists (chest <-> backpack fast transfer — round 11).
+		// Navigation owns these bindings, so the event is consumed either
+		// way — like movement events, which are consumed even when no step
+		// fires.
 		s32 direction = match.action == FocusNavAction::SectionPrev ? -1 : 1;
 		bool handled = m_menu->cycleSection(direction);
 		if (!handled)
 			handled = cycleButtonStrip(env, direction);
+		if (!handled) {
+			s32 widget_count = (s32)m_menu->getFocusableElements().size();
+			s32 point_idx = m_nav_index - widget_count;
+			s32 target = m_menu->findListJumpTarget(
+					point_idx >= 0
+							&& point_idx < (s32)m_menu->getActivationPoints().size()
+					? point_idx : -1,
+					direction);
+			if (target >= 0) {
+				m_nav_index = widget_count + target;
+				// No widget to restore to: clear the fid-based fallback.
+				m_last_widget_fid = -1;
+				m_menu->showActivationPoint(target);
+				handled = true;
+			}
+		}
 		if (g_settings->getBool("gamepad_menu_nav_debug"))
 			infostream << "[focusnav] section cycle (" << direction << ") "
 					<< (handled ? "handled" : "no sections")
@@ -709,13 +727,19 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 		candidates.push_back({rect.getCenter(), rect,
 				element->getType() == gui::EGUIET_TAB_CONTROL});
 	}
+	auto reachable = m_menu->getActivationReachable();
 	for (size_t i = 0; i < points.size(); i++) {
 		// getActivationRects() is parallel to getActivationPoints(); a missing
 		// rect degrades to a point-sized one, which never aligns and only
-		// competes in the fallback tier.
+		// competes in the fallback tier. Slots a scroll_container clips out of
+		// its window (invisible, unclickable) are marked skip: the vector keeps
+		// its size — point indices stay aligned with m_nav_index across
+		// scrolling — but they are never spatial targets, and focus landing on
+		// one after a wheel scroll re-seeds instead of navigating from it.
 		core::rect<s32> rect = i < rects.size() ? rects[i]
 				: core::rect<s32>(points[i].X, points[i].Y, points[i].X, points[i].Y);
-		candidates.push_back({points[i], rect});
+		bool clipped = i < reachable.size() && !reachable[i];
+		candidates.push_back({points[i], rect, false, clipped});
 	}
 	if (candidates.empty())
 		return;
@@ -780,8 +804,28 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 		// entry point is predictable whatever direction was pressed.
 		next = readingOrderFirst(candidates);
 	} else {
-		next = nextFocusSpatialIndex(candidates, candidates[current].center,
-				candidates[current].rect, dx, dy);
+		next = -1;
+		if (current >= (s32)elements.size() && dx == 0) {
+			// Clipped-list window rules (round 11): carrying a stack, "down"
+			// leaves the list for the placement target below it (pick up →
+			// down → hotbar, instead of walking rows that cannot receive the
+			// stack); empty-handed, an edge step scrolls the list one row and
+			// focuses the newly exposed cell, so the D-pad walks lists longer
+			// than the window. Both return -1 outside their context, leaving
+			// the plain spatial step unchanged.
+			s32 point_idx = current - (s32)elements.size();
+			s32 exit = m_menu->findListExitPoint(point_idx, dy);
+			if (exit >= 0) {
+				next = (s32)elements.size() + exit;
+			} else {
+				s32 exposed = m_menu->scrollListAtEdge(point_idx, dy);
+				if (exposed >= 0)
+					next = (s32)elements.size() + exposed;
+			}
+		}
+		if (next < 0)
+			next = nextFocusSpatialIndex(candidates, candidates[current].center,
+					candidates[current].rect, dx, dy);
 	}
 
 	if (g_settings->getBool("gamepad_menu_nav_debug")) {

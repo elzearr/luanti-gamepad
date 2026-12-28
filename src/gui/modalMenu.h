@@ -128,6 +128,54 @@ public:
 	/// be performed. Default: no-op for menus without containers.
 	virtual bool handleContainerAction(GamepadContainerAction action, s32 index) { return false; }
 
+	/// Per-point spatial reachability, parallel to getActivationPoints():
+	/// false for targets a scroll_container clips out of its window —
+	/// invisible and unclickable, so the D-pad never lands on them. An empty
+	/// vector means "everything reachable". Default: empty.
+	virtual std::vector<bool> getActivationReachable() const { return {}; }
+
+	/// Clipped-list window edge: when focus sits on the last visible row of
+	/// an inventory list clipped by a scroll_container and @p dy points past
+	/// the window edge with more list content there, scroll the list one
+	/// step and return the activation-point index (target order, which
+	/// stays stable across scrolling) of the newly exposed slot nearest the
+	/// current focus — the console-style walk through a clipped list.
+	/// Returns -1 when the list doesn't scroll that way (mid-list, at the
+	/// end, or not clipped); the caller falls back to plain spatial
+	/// movement. Default: -1.
+	virtual s32 scrollListAtEdge(s32 point_idx, s32 dy)
+	{
+		(void)point_idx;
+		(void)dy;
+		return -1;
+	}
+
+	/// Carrying a stack, the first reachable activation point below the
+	/// focused slot's list — the placement target (e.g. the hotbar under a
+	/// creative grid), so "pick up, press down" lands where the item goes
+	/// instead of walking rows that cannot receive the stack. Only clipped
+	/// lists have a meaningful window edge; tables, unclipped lists, an
+	/// empty hand and upward moves all return -1 (plain spatial movement).
+	/// Default: -1.
+	virtual s32 findListExitPoint(s32 point_idx, s32 dy)
+	{
+		(void)point_idx;
+		(void)dy;
+		return -1;
+	}
+
+	/// Cycle focus between the menu's inventory lists (chest <-> backpack
+	/// fast transfer): the point index nearest the current focus in the
+	/// next/previous list (@p direction -1/+1, wrap-around), or the entry
+	/// point of the first/last list when focus is not on a list point.
+	/// Returns -1 when the menu has fewer than two lists. Default: -1.
+	virtual s32 findListJumpTarget(s32 point_idx, s32 direction)
+	{
+		(void)point_idx;
+		(void)direction;
+		return -1;
+	}
+
 	/// Cycles the menu's switchable sections (e.g. formspec tabs) by
 	/// @p direction (-1 previous, +1 next), with wrap-around. No-op when the
 	/// menu has no such sections. Default: no-op.

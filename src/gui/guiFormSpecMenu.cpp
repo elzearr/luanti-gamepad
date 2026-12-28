@@ -310,20 +310,31 @@ std::vector<GUIFormSpecMenu::PadTarget> GUIFormSpecMenu::buildPadTargets() const
 
 	for (GUIInventoryList *list : m_inventorylists) {
 		s32 start = list->getStartItemIndex();
-		// All slots of the list's grid geometry, not just the visible ones:
-		// a scroll_container clips the drawing, but the clipped slots keep
-		// valid absolute rects (getSlotRectUnclipped), so gamepad focus can
-		// walk into the clipped region and scroll it into view instead of
-		// stopping at the window edge (Mineclonia's scrollbar-mode creative
-		// inventory). The slot set is stable across scrolling, so navigation
-		// indices don't shift when the view moves; out-of-inventory-range
+		// All slots of the list's grid geometry: a scroll_container clips
+		// the drawing, but the clipped slots keep valid absolute rects
+		// (getSlotRectUnclipped), so they stay in the set — point indices
+		// don't shift when the view moves (wheel scroll or edge step) —
+		// and scrollListAtEdge can walk the D-pad through them. Slots
+		// outside the container's window are invisible and unclickable,
+		// so they are marked clipped and never become spatial targets
+		// (round 11: the creative grid's clipped rows sat spatially
+		// between the visible window and the hotbar, so "down" walked a
+		// phantom corridor instead of exiting). Out-of-inventory-range
 		// slots still drop out (empty rect).
+		GUIScrollContainer *container = owningScrollContainer(list);
+		core::rect<s32> window;
+		if (container)
+			window = container->getParent()
+					? container->getParent()->getAbsolutePosition()
+					: container->getAbsoluteClippingRect();
 		s32 count = list->getGridSlotCount();
 		for (s32 i = 0; i < count; i++) {
 			core::rect<s32> rect = list->getSlotRectUnclipped(start + i);
 			if (rect.getArea() <= 0)
 				continue;
-			targets.push_back({rect.getCenter(), rect, list, start + i});
+			bool clipped = container && !window.isRectCollided(rect);
+			targets.push_back({rect.getCenter(), rect, list, start + i,
+					nullptr, -1, clipped});
 		}
 	}
 
@@ -356,6 +367,14 @@ std::vector<core::rect<s32>> GUIFormSpecMenu::getActivationRects() const
 	for (const PadTarget &target : buildPadTargets())
 		rects.push_back(target.rect);
 	return rects;
+}
+
+std::vector<bool> GUIFormSpecMenu::getActivationReachable() const
+{
+	std::vector<bool> reachable;
+	for (const PadTarget &target : buildPadTargets())
+		reachable.push_back(!target.clipped);
+	return reachable;
 }
 
 void GUIFormSpecMenu::showActivationPoint(s32 index)
@@ -412,18 +431,204 @@ void GUIFormSpecMenu::scrollActivationIntoView(s32 index)
 		return; // table rows scroll through their own selection model
 
 	// The list is clipped by the scroll_container that owns it (if any):
-	// walk up the parent chain to find that container — by pointer, against
-	// the menu's parsed scroll containers — and scroll the minimum distance
-	// that makes the target rect visible.
-	for (gui::IGUIElement *e = target.list; e; e = e->getParent()) {
+	// scroll the minimum distance that makes the target rect visible.
+	GUIScrollContainer *container = owningScrollContainer(target.list);
+	if (container)
+		container->scrollRectIntoView(target.rect);
+}
+
+GUIScrollContainer *GUIFormSpecMenu::owningScrollContainer(
+		GUIInventoryList *list) const
+{
+	// Walk the list's parent chain against the menu's parsed scroll
+	// containers, by pointer: the first container that owns the list is the
+	// one clipping it (a list can sit inside several nested containers).
+	for (gui::IGUIElement *e = list; e; e = e->getParent()) {
 		for (const std::pair<std::string, GUIScrollContainer *> &c :
 				m_scroll_containers) {
-			if (c.second == e) {
-				c.second->scrollRectIntoView(target.rect);
-				return;
+			if (c.second == e)
+				return c.second;
+		}
+	}
+	return nullptr;
+}
+
+s32 GUIFormSpecMenu::scrollListAtEdge(s32 point_idx, s32 dy)
+{
+	auto targets = buildPadTargets();
+	if (point_idx < 0 || point_idx >= (s32)targets.size())
+		return -1;
+
+	const PadTarget &target = targets[point_idx];
+	if (!target.list || target.clipped)
+		return -1;
+	GUIScrollContainer *container = owningScrollContainer(target.list);
+	if (!container)
+		return -1; // unclipped lists have no window edge to scroll
+	// The visible window is the clipping parent's absolute rect: fixed,
+	// while the container's own rect travels with the content offset (same
+	// window scrollRectIntoView scrolls against).
+	const core::rect<s32> window = container->getParent()
+			? container->getParent()->getAbsolutePosition()
+			: container->getAbsoluteClippingRect();
+
+	s32 start = target.list->getStartItemIndex();
+	s32 count = target.list->getGridSlotCount();
+
+	// Edge: no visible slot of this list past the target in the scroll
+	// direction (the target is the last visible row). More: an invisible
+	// slot exists past the window edge. Collect the hidden row to reveal —
+	// the first one past the edge in grid order, which is the closest to
+	// the window and scrolls exactly one step in.
+	bool edge = true;
+	bool found_hidden = false;
+	core::rect<s32> hidden_rect;
+	for (s32 i = 0; i < count; i++) {
+		core::rect<s32> rect = target.list->getSlotRectUnclipped(start + i);
+		if (rect.getArea() <= 0)
+			continue;
+		bool visible = window.isRectCollided(rect);
+		if (dy > 0) {
+			if (visible && rect.UpperLeftCorner.Y > target.rect.LowerRightCorner.Y - 4)
+				edge = false; // a visible slot below: not at the bottom edge
+			else if (!visible && !found_hidden &&
+					rect.UpperLeftCorner.Y >= window.LowerRightCorner.Y) {
+				found_hidden = true;
+				hidden_rect = rect;
+			}
+		} else {
+			if (visible && rect.LowerRightCorner.Y < target.rect.UpperLeftCorner.Y + 4)
+				edge = false; // a visible slot above: not at the top edge
+			else if (!visible && rect.LowerRightCorner.Y <= window.UpperLeftCorner.Y) {
+				found_hidden = true; // keep the last: closest hidden-above row
+				hidden_rect = rect;
 			}
 		}
 	}
+	if (!edge || !found_hidden)
+		return -1;
+
+	container->scrollRectIntoView(hidden_rect);
+
+	// Focus the newly exposed slot nearest the current one (same column
+	// where possible): after the scroll the revealed row sits where the old
+	// edge row was, so its distance is the column offset alone — the D-pad
+	// walk stays in place instead of jumping to the row's first cell.
+	auto new_targets = buildPadTargets();
+	s32 best = -1;
+	s32 best_dist = 0;
+	for (s32 i = 0; i < (s32)new_targets.size(); i++) {
+		const PadTarget &u = new_targets[i];
+		if (u.list != target.list || u.clipped)
+			continue;
+		s32 dist = std::abs(u.center.X - target.center.X)
+				+ std::abs(u.center.Y - target.center.Y);
+		if (best < 0 || dist < best_dist) {
+			best = i;
+			best_dist = dist;
+		}
+	}
+	return best;
+}
+
+s32 GUIFormSpecMenu::findListExitPoint(s32 point_idx, s32 dy)
+{
+	auto targets = buildPadTargets();
+	if (point_idx < 0 || point_idx >= (s32)targets.size())
+		return -1;
+
+	const PadTarget &target = targets[point_idx];
+	// Down only, and only while carrying a stack: the exit lands on the
+	// placement target, so walking rows that cannot receive the stack (the
+	// creative grid refuses puts) never happens. Empty hand keeps the
+	// edge-scroll browse; upward moves keep plain spatial movement.
+	if (!target.list || target.clipped || !m_selected_item || dy <= 0)
+		return -1;
+	if (!owningScrollContainer(target.list))
+		return -1; // clipped lists only — unclipped lists keep spatial flow
+
+	// The first reachable point below the list: nearest along the move
+	// axis, ties toward the same column. Clipped points never qualify —
+	// the exit must land somewhere visible.
+	s32 best = -1;
+	s32 best_dy = 0;
+	s32 best_dx = 0;
+	for (s32 i = 0; i < (s32)targets.size(); i++) {
+		const PadTarget &u = targets[i];
+		if (u.list == target.list || u.clipped)
+			continue;
+		s32 ddy = u.center.Y - target.center.Y;
+		if (ddy < 4)
+			continue; // not below
+		s32 ddx = std::abs(u.center.X - target.center.X);
+		if (best < 0 || ddy < best_dy || (ddy == best_dy && ddx < best_dx)) {
+			best = i;
+			best_dy = ddy;
+			best_dx = ddx;
+		}
+	}
+	return best;
+}
+
+s32 GUIFormSpecMenu::findListJumpTarget(s32 point_idx, s32 direction)
+{
+	auto targets = buildPadTargets();
+
+	// Distinct lists in appearance order.
+	std::vector<GUIInventoryList *> lists;
+	for (const PadTarget &u : targets) {
+		if (!u.list)
+			continue;
+		bool seen = false;
+		for (GUIInventoryList *l : lists) {
+			if (l == u.list) {
+				seen = true;
+				break;
+			}
+		}
+		if (!seen)
+			lists.push_back(u.list);
+	}
+	if (lists.size() < 2)
+		return -1; // nothing to jump between
+
+	s32 current = -1;
+	if (point_idx >= 0 && point_idx < (s32)targets.size() && targets[point_idx].list) {
+		for (size_t i = 0; i < lists.size(); i++) {
+			if (lists[i] == targets[point_idx].list) {
+				current = (s32)i;
+				break;
+			}
+		}
+	}
+	s32 n = (s32)lists.size();
+	s32 next = current < 0
+			? (direction > 0 ? 0 : n - 1) // entering from a widget: first/last
+			: (current + direction + n) % n;
+	GUIInventoryList *list_to = lists[next];
+
+	// The nearest point of the target list to the current focus, so the
+	// jump keeps spatial context; the list's first point when focus is not
+	// on a list (predictable entry).
+	v2s32 around(0, 0);
+	bool have_around = current >= 0 && point_idx < (s32)targets.size();
+	if (have_around)
+		around = targets[point_idx].center;
+	s32 best = -1;
+	s32 best_dist = 0;
+	for (s32 i = 0; i < (s32)targets.size(); i++) {
+		const PadTarget &u = targets[i];
+		if (u.list != list_to || u.clipped)
+			continue;
+		s32 dist = have_around
+				? std::abs(u.center.X - around.X) + std::abs(u.center.Y - around.Y)
+				: 0;
+		if (best < 0 || dist < best_dist) {
+			best = i;
+			best_dist = dist;
+		}
+	}
+	return best;
 }
 
 bool GUIFormSpecMenu::handleContainerAction(GamepadContainerAction action, s32 index)
