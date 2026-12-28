@@ -224,6 +224,15 @@ private:
 	/// positioned yet. Widget-territory indices re-sync with env->getFocus();
 	/// activation-point indices don't take Irrlicht focus at all.
 	s32 m_nav_index = -1;
+	/// Field ID (IGUIElement::getID) of the last widget the navigator
+	/// positioned on; -1 when the last position was an activation point or
+	/// nothing yet. A formspec regeneration can park Irrlicht focus on a
+	/// non-candidate (setInitialFocus focuses the first table/editbox, and
+	/// tables are not navigation candidates), which makes the focus-based
+	/// resync in handleEvent fail; the remembered ID then restores the widget
+	/// instead of starting over. Field IDs are assigned by parse order and are
+	/// stable across a regeneration of the same structure.
+	s32 m_last_widget_fid = -1;
 	/// True between an activation-button press in the point region and its
 	/// release: movement sweeps cells (stepDrag) instead of moving focus, and
 	/// the release finalizes the held drag.

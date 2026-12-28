@@ -253,9 +253,9 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		m_form_gen = menu->getFormGeneration();
 		resetState();
 
+		auto elements = menu->getFocusableElements();
+		s32 restored = -1;
 		if (focused) {
-			auto elements = menu->getFocusableElements();
-			s32 restored = -1;
 			for (size_t i = 0; i < elements.size(); i++) {
 				if (elements[i] == focused) {
 					restored = (s32)i;
@@ -276,12 +276,29 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 					}
 				}
 			}
-			if (restored >= 0) {
-				m_nav_index = restored;
-				env->setFocus(elements[restored]);
-				menu->setFocusIndicatorVisible(true);
-				menu->showActivationPoint(-1);
+		}
+		if (restored < 0 && same_menu && m_last_widget_fid >= 0) {
+			// Focus landed on something that is not a navigation candidate.
+			// After a tab switch setInitialFocus parks it on the first table
+			// or editbox of the new tab, and tables are deliberately excluded
+			// from the candidate list, so the focus-based restore above finds
+			// nothing. Recover the widget the navigator was on before the
+			// regeneration by its field ID instead of starting over: IDs are
+			// assigned by parse order and are stable across a regeneration of
+			// the same structure (the mainmenu reuses one menu for tabs).
+			for (size_t i = 0; i < elements.size(); i++) {
+				if (elements[i]->getID() == m_last_widget_fid) {
+					restored = (s32)i;
+					break;
+				}
 			}
+		}
+		if (restored >= 0) {
+			m_nav_index = restored;
+			m_last_widget_fid = elements[restored]->getID();
+			env->setFocus(elements[restored]);
+			menu->setFocusIndicatorVisible(true);
+			menu->showActivationPoint(-1);
 		}
 	}
 
@@ -413,6 +430,26 @@ void FocusNavigator::resetState()
 	m_stepper_shift.reset();
 }
 
+// Debug-only: short token for a candidate widget's Irrlicht type, so the
+// [focusnav] geometry dump can be mapped back to formspec elements (button vs
+// checkbox vs tab header vs …) without guessing. Activation points (table rows
+// / inventory slots) are labelled separately by the caller.
+static const char *focusNavTypeToken(gui::EGUI_ELEMENT_TYPE type)
+{
+	switch (type) {
+	case gui::EGUIET_BUTTON: return "button";
+	case gui::EGUIET_CHECK_BOX: return "checkbox";
+	case gui::EGUIET_COMBO_BOX: return "combobox";
+	case gui::EGUIET_EDIT_BOX: return "editbox";
+	case gui::EGUIET_LIST_BOX: return "listbox";
+	case gui::EGUIET_TABLE: return "table";
+	case gui::EGUIET_TAB_CONTROL: return "tabcontrol";
+	case gui::EGUIET_STATIC_TEXT: return "static_text";
+	case gui::EGUIET_IMAGE: return "image";
+	default: return "other";
+	}
+}
+
 void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 {
 	auto elements = m_menu->getFocusableElements();
@@ -503,7 +540,15 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 					<< " center=(" << c.center.X << "," << c.center.Y << ")"
 					<< " rect=[" << c.rect.UpperLeftCorner.X << ","
 					<< c.rect.UpperLeftCorner.Y << ";" << c.rect.LowerRightCorner.X
-					<< "," << c.rect.LowerRightCorner.Y << "]\n";
+					<< "," << c.rect.LowerRightCorner.Y << "]";
+			// Identity: widget type for candidate widgets, activation-point
+			// marker for table-row / inventory-slot targets (indices past the
+			// widget list), so the dump maps to real formspec elements.
+			if (i < elements.size())
+				infostream << " " << focusNavTypeToken(elements[i]->getType());
+			else
+				infostream << " activation-point";
+			infostream << "\n";
 		}
 	}
 
@@ -513,11 +558,16 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 	m_nav_index = next;
 
 	if (next < (s32)elements.size()) {
+		// Remember the widget for resync-after-regeneration (see m_last_widget_fid).
+		m_last_widget_fid = elements[next]->getID();
 		env->setFocus(elements[next]);
 		m_menu->setFocusIndicatorVisible(true);
 		// Back on widgets: clear any cell hover highlight.
 		m_menu->showActivationPoint(-1);
 	} else {
+		// Activation-point target: no widget to restore to, so clear the
+		// fid-based restore fallback.
+		m_last_widget_fid = -1;
 		m_menu->showActivationPoint(next - (s32)elements.size());
 	}
 }

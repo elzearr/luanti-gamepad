@@ -288,6 +288,9 @@ std::vector<gui::IGUIElement *> GUIFormSpecMenu::getFocusableElements()
 		// tabs instead of moving focus (T-0004).
 		if (!element->isTabStop() && element->getType() != gui::EGUIET_TAB_CONTROL)
 			continue;
+		if (g_settings->getBool("gamepad_menu_nav_debug"))
+			infostream << "[focusnav] widget #" << elements.size()
+					<< " field='" << s.fname << "'\n";
 		elements.push_back(element);
 	}
 	return elements;
