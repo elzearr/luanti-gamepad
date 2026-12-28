@@ -112,6 +112,15 @@ public:
 	/// A negative index clears all such feedback. Default: no-op.
 	virtual void showActivationPoint(s32 index) {}
 
+	/// Scrolls the menu's scroll containers so that the activation target at
+	/// @p index (see getActivationPoints) is inside the visible window. No-op
+	/// when the target is a table row, already visible, or not inside a
+	/// scroll_container. The focus navigator calls it after landing on an
+	/// activation point, so gamepad movement through a clipped list (e.g.
+	/// Mineclonia's scrollbar-mode creative inventory) reveals the rest
+	/// instead of stopping at the window edge. Default: no-op.
+	virtual void scrollActivationIntoView(s32 index) {}
+
 	/// Performs the menu's container action @p action at activation point
 	/// @p index (see getActivationPoints), through the menu's normal GUI
 	/// paths. Returns false if there is no such target or the action can't

@@ -266,6 +266,7 @@ public:
 	std::vector<v2s32> getActivationPoints() const override;
 	std::vector<core::rect<s32>> getActivationRects() const override;
 	void showActivationPoint(s32 index) override;
+	void scrollActivationIntoView(s32 index) override;
 	bool handleContainerAction(GamepadContainerAction action, s32 index) override;
 
 	/// Cycles the menu's switchable sections (formspec tabs) by @p direction,

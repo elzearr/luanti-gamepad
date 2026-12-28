@@ -5,6 +5,9 @@
 #include "guiScrollContainer.h"
 #include <IGUIEnvironment.h>
 
+#include <algorithm> // std::min/std::max (scroll position clamping)
+#include <cmath>     // std::lround (pixel -> scrollbar-unit rounding)
+
 GUIScrollContainer::GUIScrollContainer(gui::IGUIEnvironment *env,
 		gui::IGUIElement *parent, s32 id, const core::rect<s32> &rectangle,
 		const std::string &orientation, f32 scrollfactor) :
@@ -106,4 +109,57 @@ void GUIScrollContainer::updateScrolling()
 		rect.UpperLeftCorner.X = pos * m_scrollfactor;
 
 	setRelativePosition(rect);
+}
+
+void GUIScrollContainer::scrollRectIntoView(const core::rect<s32> &abs_target)
+{
+	if (!m_scrollbar || m_scrollfactor == 0.0f)
+		return;
+
+	// The visible window is the clipping parent's (the scroll_container
+	// formspec element's clipper) absolute rect: fixed, while this
+	// container's own rect — and its clipping rect, recomputed on every move
+	// — travel with the content offset.
+	const core::rect<s32> window = getParent()
+			? getParent()->getAbsolutePosition()
+			: AbsoluteClippingRect;
+
+	// How far the target sticks out of the window along the scroll axis:
+	// positive when it is past the lower/forward edge, negative when it is
+	// above/before the upper edge, 0 when already visible.
+	s32 delta_px = 0;
+	if (m_orientation == VERTICAL) {
+		if (abs_target.LowerRightCorner.Y > window.LowerRightCorner.Y)
+			delta_px = abs_target.LowerRightCorner.Y - window.LowerRightCorner.Y;
+		else if (abs_target.UpperLeftCorner.Y < window.UpperLeftCorner.Y)
+			delta_px = abs_target.UpperLeftCorner.Y - window.UpperLeftCorner.Y;
+	} else if (m_orientation == HORIZONTAL) {
+		if (abs_target.LowerRightCorner.X > window.LowerRightCorner.X)
+			delta_px = abs_target.LowerRightCorner.X - window.LowerRightCorner.X;
+		else if (abs_target.UpperLeftCorner.X < window.UpperLeftCorner.X)
+			delta_px = abs_target.UpperLeftCorner.X - window.UpperLeftCorner.X;
+	}
+	if (delta_px == 0)
+		return;
+
+	// The content offset along the axis equals pos * m_scrollfactor (the
+	// factor is signed so forward scrolling moves the content backwards),
+	// so moving the content by delta_px moves pos by -delta_px / factor.
+	// Round away from zero: any overhang scrolls at least one full unit, so
+	// the target always ends up inside the window — rounding toward zero
+	// would leave a sliver-clipped focus stranded until the overhang grew
+	// past half a unit.
+	f32 signed_delta = -(f32)delta_px / m_scrollfactor;
+	s32 delta_pos = signed_delta > 0.f
+			? (s32)std::ceil(signed_delta)
+			: (s32)std::floor(signed_delta);
+	if (delta_pos == 0)
+		return; // unreachable while delta_px != 0; keeps the intent explicit
+
+	s32 pos = m_scrollbar->getPos() + delta_pos;
+	pos = std::min(std::max(pos, m_scrollbar->getMin()), m_scrollbar->getMax());
+	if (pos == m_scrollbar->getPos())
+		return;
+	m_scrollbar->setPos(pos);
+	updateScrolling();
 }

@@ -31,6 +31,15 @@ public:
 	void setScrollBar(GUIScrollBar *scrollbar);
 	void updateScrolling();
 
+	/// Scrolls the minimum distance along the scroll axis so that @p
+	/// abs_target (an absolute screen rect, e.g. an inventory slot clipped
+	/// by this container) is fully inside the visible window. No-op when the
+	/// target is already visible or there is no scrollbar. Drives the
+	/// scrollbar position and updates the content offset — the same path a
+	/// wheel or drag scroll takes — without touching the GUI focus, so
+	/// gamepad focus movement through a clipped list reveals the rest.
+	void scrollRectIntoView(const core::rect<s32> &abs_target);
+
 	inline f32 getScrollFactor() const
 	{
 		return m_scrollfactor;

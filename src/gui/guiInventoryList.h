@@ -122,9 +122,23 @@ public:
 	// gamepad cell activation.
 	core::rect<s32> getSlotRect(s32 item_i) const;
 
+	// Like getSlotRect(), but without clipping against the list's clipping
+	// rect: slots scrolled outside the visible window (a scroll_container
+	// clipping this list, e.g. Mineclonia's scrollbar-mode creative
+	// inventory) keep a valid absolute rect, so gamepad navigation can
+	// target them and scroll them into view instead of stopping at the
+	// window edge. Empty when out of range (see getSlotRect).
+	core::rect<s32> getSlotRectUnclipped(s32 item_i) const;
+
 	// Number of slots currently visible in this list window: grid capacity
 	// clamped by the inventory list size, never negative.
 	s32 getVisibleSlotCount() const;
+
+	// Total slot count of the list's grid geometry (m_geom.X * m_geom.Y):
+	// the visible window in pagination mode, every item in scrollbar mode
+	// (where a scroll_container clips the drawing). Stable across scrolling,
+	// so navigation indices over all slots don't shift when the view moves.
+	s32 getGridSlotCount() const { return m_geom.X * m_geom.Y; }
 
 	// Pure grid math behind getSlotRect(): rect of the slot at local grid
 	// index @p local_i (0 = first visible slot) with origin @p base_pos.

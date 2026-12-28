@@ -310,11 +310,19 @@ std::vector<GUIFormSpecMenu::PadTarget> GUIFormSpecMenu::buildPadTargets() const
 
 	for (GUIInventoryList *list : m_inventorylists) {
 		s32 start = list->getStartItemIndex();
-		s32 count = list->getVisibleSlotCount();
+		// All slots of the list's grid geometry, not just the visible ones:
+		// a scroll_container clips the drawing, but the clipped slots keep
+		// valid absolute rects (getSlotRectUnclipped), so gamepad focus can
+		// walk into the clipped region and scroll it into view instead of
+		// stopping at the window edge (Mineclonia's scrollbar-mode creative
+		// inventory). The slot set is stable across scrolling, so navigation
+		// indices don't shift when the view moves; out-of-inventory-range
+		// slots still drop out (empty rect).
+		s32 count = list->getGridSlotCount();
 		for (s32 i = 0; i < count; i++) {
-			core::rect<s32> rect = list->getSlotRect(start + i);
+			core::rect<s32> rect = list->getSlotRectUnclipped(start + i);
 			if (rect.getArea() <= 0)
-				continue; // clipped away or out of range
+				continue;
 			targets.push_back({rect.getCenter(), rect, list, start + i});
 		}
 	}
@@ -381,6 +389,31 @@ void GUIFormSpecMenu::showActivationPoint(s32 index)
 				hovered = abs + 1;
 		}
 		gt->setHovered(hovered);
+	}
+}
+
+void GUIFormSpecMenu::scrollActivationIntoView(s32 index)
+{
+	auto targets = buildPadTargets();
+	if (index < 0 || index >= (s32)targets.size())
+		return;
+
+	const PadTarget &target = targets[index];
+	if (!target.list)
+		return; // table rows scroll through their own selection model
+
+	// The list is clipped by the scroll_container that owns it (if any):
+	// walk up the parent chain to find that container — by pointer, against
+	// the menu's parsed scroll containers — and scroll the minimum distance
+	// that makes the target rect visible.
+	for (gui::IGUIElement *e = target.list; e; e = e->getParent()) {
+		for (const std::pair<std::string, GUIScrollContainer *> &c :
+				m_scroll_containers) {
+			if (c.second == e) {
+				c.second->scrollRectIntoView(target.rect);
+				return;
+			}
+		}
 	}
 }
 

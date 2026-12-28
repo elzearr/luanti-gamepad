@@ -230,16 +230,20 @@ s32 cycleTabIndex(s32 active, s32 count, s32 direction);
 void markContainedWidgets(std::vector<FocusCandidate> &candidates,
 		size_t widget_count);
 
-/// Finds the topmost horizontal "tab strip" among @p candidates, which the
-/// caller has already filtered to tab-like widgets (plain buttons with
-/// background suppression applied). Groups them into horizontal rows and
-/// returns the left-to-right indices of the topmost row that qualifies as a
-/// strip: at least 4 members whose heights are within a factor of two. Empty
-/// when no row qualifies (an ordinary button row such as a dialog's
-/// confirm/cancel is never mistaken for tabs). Used for LB/RB section
-/// cycling where the menu has no real tab control and its tabs are plain
-/// buttons (T-0004 round 7).
-std::vector<s32> findTopButtonStrip(const std::vector<FocusCandidate> &candidates);
+/// Finds every horizontal "tab strip" among @p candidates, which the caller
+/// has already filtered to tab-like widgets (plain buttons with background
+/// suppression applied). Groups them into horizontal rows and returns the
+/// left-to-right indices of every row that qualifies as a strip: at least 4
+/// members whose heights are within a factor of two. Rows come back
+/// top-to-bottom (reading order), each strip left-to-right; empty when no
+/// row qualifies (an ordinary button row such as a dialog's confirm/cancel
+/// is never mistaken for tabs). Used for LB/RB section cycling where the
+/// menu has no real tab control and its tabs are plain buttons — a menu can
+/// carry tab rows at several places (Mineclonia's inventory has one at the
+/// top and one at the bottom of the screen), and cycling covers all of them
+/// (T-0004 rounds 7-8).
+std::vector<std::vector<s32>> findButtonStrips(
+		const std::vector<FocusCandidate> &candidates);
 
 class GUIModalMenu;
 
@@ -285,12 +289,14 @@ private:
 	/// accumulates the inventory's left-drag stacks (bulk fill).
 	void stepDrag(s32 direction);
 	bool activateFocused(gui::IGUIEnvironment *env);
-	/// LB/RB fallback for menus without a real tab control: cycles the
-	/// topmost horizontal strip of similarly-sized buttons (button-based tabs,
-	/// e.g. Mineclonia's inventory), focusing and activating the next one
-	/// through the same path as pressing A on a button. Returns false when no
-	/// strip qualifies. Only reached when the menu's cycleSection() found no
-	/// tab control (T-0004 round 7).
+	/// LB/RB fallback for menus without a real tab control: cycles every
+	/// horizontal strip of similarly-sized buttons (button-based tabs, e.g.
+	/// Mineclonia's inventory — a row at the top and a row at the bottom of
+	/// the screen), flattened into one reading-order sequence and wrapped
+	/// around, focusing and activating the next one through the same path as
+	/// pressing A on a button. Returns false when no strip qualifies. Only
+	/// reached when the menu's cycleSection() found no tab control (T-0004
+	/// rounds 7-8).
 	bool cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction);
 	/// Point-region index of the current navigation position (m_nav_index
 	/// minus the widget count). Valid while m_activate_held is set; the

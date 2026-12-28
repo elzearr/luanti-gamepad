@@ -312,7 +312,7 @@ s32 GUIInventoryList::getItemIndexAtPos(v2s32 p) const
 	return -1;
 }
 
-core::rect<s32> GUIInventoryList::getSlotRect(s32 item_i) const
+core::rect<s32> GUIInventoryList::getSlotRectUnclipped(s32 item_i) const
 {
 	const Inventory *inv = m_invmgr->getInventory(m_inventoryloc);
 	if (!inv)
@@ -326,8 +326,15 @@ core::rect<s32> GUIInventoryList::getSlotRect(s32 item_i) const
 			item_i >= (s32)ilist->getSize())
 		return core::rect<s32>();
 
-	core::rect<s32> rect = slotRectForLocalIndex(AbsoluteRect.UpperLeftCorner,
+	return slotRectForLocalIndex(AbsoluteRect.UpperLeftCorner,
 			m_geom, m_slot_size, m_slot_spacing, local_i);
+}
+
+core::rect<s32> GUIInventoryList::getSlotRect(s32 item_i) const
+{
+	core::rect<s32> rect = getSlotRectUnclipped(item_i);
+	if (rect.getArea() <= 0)
+		return core::rect<s32>();
 	rect.clipAgainst(AbsoluteClippingRect);
 	if (rect.getArea() <= 0)
 		return core::rect<s32>();

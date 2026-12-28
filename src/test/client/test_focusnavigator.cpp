@@ -400,12 +400,14 @@ TEST_CASE("contained background widgets are suppressed", "[focusnavigator]") {
 	CHECK_FALSE(with_point[2].skip);
 }
 
-TEST_CASE("top button strip detection", "[focusnavigator]") {
-	// Round 7: LB/RB cycles button-based tabs (no real tab control). The
-	// topmost horizontal row of at least 4 similarly-sized buttons is the
-	// strip; ordinary button rows and vertical stacks are not.
+TEST_CASE("button strip detection", "[focusnavigator]") {
+	// Rounds 7-8: LB/RB cycles button-based tabs (no real tab control).
+	// Every horizontal row of at least 4 similarly-sized buttons is a strip;
+	// rows come back top-to-bottom so cycling covers all tab rows (e.g.
+	// Mineclonia's inventory tabs at the top and bottom of the screen);
+	// ordinary button rows and vertical stacks are not.
 
-	// A clean row of 5 uniform buttons is the strip, left-to-right even when
+	// A clean row of 5 uniform buttons is one strip, left-to-right even when
 	// the input is out of order.
 	std::vector<FocusCandidate> row = {
 		rectCandidate(300, 30, 370, 100),
@@ -414,13 +416,14 @@ TEST_CASE("top button strip detection", "[focusnavigator]") {
 		rectCandidate(450, 30, 520, 100),
 		rectCandidate(600, 30, 670, 100),
 	};
-	std::vector<s32> strip = findTopButtonStrip(row);
-	REQUIRE(strip.size() == 5);
-	CHECK(strip[0] == 1); // leftmost (x=0)
-	CHECK(strip[1] == 2); // x=150
-	CHECK(strip[2] == 0); // x=300
-	CHECK(strip[3] == 3); // x=450
-	CHECK(strip[4] == 4); // x=600
+	auto strips = findButtonStrips(row);
+	REQUIRE(strips.size() == 1);
+	REQUIRE(strips[0].size() == 5);
+	CHECK(strips[0][0] == 1); // leftmost (x=0)
+	CHECK(strips[0][1] == 2); // x=150
+	CHECK(strips[0][2] == 0); // x=300
+	CHECK(strips[0][3] == 3); // x=450
+	CHECK(strips[0][4] == 4); // x=600
 
 	// Fewer than 4 members: not a strip (a dialog confirm/cancel row).
 	std::vector<FocusCandidate> trio = {
@@ -428,9 +431,10 @@ TEST_CASE("top button strip detection", "[focusnavigator]") {
 		rectCandidate(150, 30, 220, 100),
 		rectCandidate(300, 30, 370, 100),
 	};
-	CHECK(findTopButtonStrip(trio).empty());
+	CHECK(findButtonStrips(trio).empty());
 
-	// Two qualifying rows: the topmost wins even when it is listed second.
+	// Two qualifying rows: both come back, topmost first, each left-to-right
+	// — even when the bottom row is listed first in the input.
 	std::vector<FocusCandidate> two_rows = {
 		rectCandidate(0, 500, 70, 570),    // bottom row A
 		rectCandidate(150, 500, 220, 570), // bottom row B
@@ -441,10 +445,30 @@ TEST_CASE("top button strip detection", "[focusnavigator]") {
 		rectCandidate(300, 30, 370, 100),  // top row C
 		rectCandidate(450, 30, 520, 100),  // top row D
 	};
-	strip = findTopButtonStrip(two_rows);
-	REQUIRE(strip.size() == 4);
-	CHECK(strip[0] == 4); // topmost row, leftmost
-	CHECK(strip[3] == 7);
+	strips = findButtonStrips(two_rows);
+	REQUIRE(strips.size() == 2);
+	CHECK(strips[0] == std::vector<s32>{4, 5, 6, 7}); // topmost row first
+	CHECK(strips[1] == std::vector<s32>{0, 1, 2, 3}); // then the bottom row
+
+	// A non-qualifying row between two qualifying ones is skipped, order kept.
+	std::vector<FocusCandidate> three_rows = {
+		rectCandidate(0, 30, 70, 100),    // top strip member 1
+		rectCandidate(150, 30, 220, 100), // top strip member 2
+		rectCandidate(300, 30, 370, 100), // top strip member 3
+		rectCandidate(450, 30, 520, 100), // top strip member 4
+		rectCandidate(0, 300, 70, 370),   // middle row member 1 (only 3)
+		rectCandidate(150, 300, 220, 370),
+		rectCandidate(300, 300, 370, 370),
+		rectCandidate(0, 600, 70, 670),   // bottom strip member 1
+		rectCandidate(150, 600, 220, 670),
+		rectCandidate(300, 600, 370, 670),
+		rectCandidate(450, 600, 520, 670),
+		rectCandidate(600, 600, 670, 670),
+	};
+	strips = findButtonStrips(three_rows);
+	REQUIRE(strips.size() == 2);
+	CHECK(strips[0] == std::vector<s32>{0, 1, 2, 3});
+	CHECK(strips[1] == std::vector<s32>{7, 8, 9, 10, 11});
 
 	// Vertically stacked buttons (one per row) never form a strip.
 	std::vector<FocusCandidate> column = {
@@ -453,7 +477,7 @@ TEST_CASE("top button strip detection", "[focusnavigator]") {
 		rectCandidate(0, 200, 70, 270),
 		rectCandidate(0, 300, 70, 370),
 	};
-	CHECK(findTopButtonStrip(column).empty());
+	CHECK(findButtonStrips(column).empty());
 
 	// A row with mixed sizes (heights differing by more than 2x) is not a
 	// uniform tab strip.
@@ -463,7 +487,7 @@ TEST_CASE("top button strip detection", "[focusnavigator]") {
 		rectCandidate(300, 30, 370, 100),// height 70
 		rectCandidate(450, 60, 520, 70), // height 10 (tiny)
 	};
-	CHECK(findTopButtonStrip(mixed_sizes).empty());
+	CHECK(findButtonStrips(mixed_sizes).empty());
 }
 
 TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {

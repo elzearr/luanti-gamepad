@@ -290,7 +290,7 @@ void markContainedWidgets(std::vector<FocusCandidate> &candidates,
 	}
 }
 
-std::vector<s32> findTopButtonStrip(const std::vector<FocusCandidate> &candidates)
+std::vector<std::vector<s32>> findButtonStrips(const std::vector<FocusCandidate> &candidates)
 {
 	// A strip needs at least this many buttons; fewer is an ordinary button
 	// row (a dialog's confirm/cancel/...), not a tab strip.
@@ -338,7 +338,11 @@ std::vector<s32> findTopButtonStrip(const std::vector<FocusCandidate> &candidate
 	if (!row.empty())
 		rows.push_back(row);
 
-	// Topmost qualifying row (rows come out top-to-bottom), left-to-right.
+	// Every qualifying row (rows come out top-to-bottom), each left-to-right.
+	// A menu can carry tab rows at several places — Mineclonia's inventory
+	// has one at the top and one at the bottom of the screen — so all of
+	// them are returned, in reading order, for LB/RB to cycle through.
+	std::vector<std::vector<s32>> strips;
 	for (const std::vector<s32> &r : rows) {
 		if (r.size() < MIN_STRIP_MEMBERS)
 			continue;
@@ -355,9 +359,9 @@ std::vector<s32> findTopButtonStrip(const std::vector<FocusCandidate> &candidate
 		std::stable_sort(strip.begin(), strip.end(), [&candidates](s32 a, s32 b) {
 			return candidates[a].center.X < candidates[b].center.X;
 		});
-		return strip;
+		strips.push_back(std::move(strip));
 	}
-	return {};
+	return strips;
 }
 
 // Direction index for the digital-movement release gate (DigitalMoveGate).
@@ -788,7 +792,14 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 		// Activation-point target: no widget to restore to, so clear the
 		// fid-based restore fallback.
 		m_last_widget_fid = -1;
-		m_menu->showActivationPoint(next - (s32)elements.size());
+		s32 point_idx = next - (s32)elements.size();
+		m_menu->showActivationPoint(point_idx);
+		// Scroll the point into view when it lives inside a scroll_container
+		// (Mineclonia's scrollbar-mode creative inventory clips the item
+		// list): the view follows the focus, so walking the D-pad through a
+		// clipped list reveals the rest instead of stopping at the window
+		// edge (round 8).
+		m_menu->scrollActivationIntoView(point_idx);
 	}
 }
 
@@ -812,6 +823,10 @@ void FocusNavigator::stepDrag(s32 direction)
 
 	m_nav_index = widget_count + next;
 	m_menu->showActivationPoint(next);
+	// Keep the swept cell visible before synthesizing the drag: a sweep into
+	// the clipped region scrolls the container instead of dragging at an
+	// off-screen point (round 8).
+	m_menu->scrollActivationIntoView(next);
 	m_menu->handleContainerAction(GamepadContainerAction::DragMove, next);
 }
 
@@ -890,9 +905,17 @@ bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
 		button_element.push_back((s32)i);
 	}
 
-	std::vector<s32> strip = findTopButtonStrip(buttons);
-	if (strip.empty())
+	std::vector<std::vector<s32>> strips = findButtonStrips(buttons);
+	if (strips.empty())
 		return false;
+
+	// Flatten every strip into one reading-order sequence — top row
+	// left-to-right, then the next row, ... — so LB/RB walks all tab rows of
+	// the menu with a single wrap-around (Mineclonia's inventory carries a
+	// tab row at the top and at the bottom of the screen).
+	std::vector<s32> strip;
+	for (const std::vector<s32> &row : strips)
+		strip.insert(strip.end(), row.begin(), row.end());
 
 	// Current strip position: the focused widget when it is a strip member,
 	// else the button section cycling last activated (by field ID), else
@@ -940,7 +963,8 @@ bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
 				<< " fid=" << m_last_section_fid
 				<< " center=(" << candidates[elem_idx].center.X << ","
 				<< candidates[elem_idx].center.Y << ")"
-				<< " strip=" << count << " @" << porting::getTimeMs() << "\n";
+				<< " strips=" << strips.size() << " total=" << count
+				<< " @" << porting::getTimeMs() << "\n";
 
 	return activateFocused(env);
 }
