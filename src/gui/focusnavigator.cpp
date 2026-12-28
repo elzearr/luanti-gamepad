@@ -1065,9 +1065,15 @@ bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
 	s32 elem_idx = button_element[strip[next_pos]];
 	gui::IGUIElement *target = elements[elem_idx];
 
-	// Focus the target and record it, then activate through the same path as
-	// pressing A on a button (activateFocused -> EGET_BUTTON_CLICKED). A tab
-	// switch that re-sends the formspec is recovered by the fid resync.
+	// Focus the target and record it — but do NOT activate. Cycling a
+	// button strip must not fire the buttons' actions: Mineclonia's
+	// creative categories are plain buttons whose activation re-sends the
+	// formspec and rewrites the shared item list under a held stack, which
+	// clears the carried item (round 11 live reports: "bumper made the
+	// item disappear"). Console convention keeps activation on the activate
+	// button (A); real tab controls (the main menu) switch immediately via
+	// cycleSection/EGET_TAB_CHANGED instead. A formspec swap from a later
+	// activation is recovered by the fid resync.
 	m_nav_index = elem_idx;
 	m_last_widget_fid = target->getID();
 	m_last_section_fid = target->getID();
@@ -1084,5 +1090,5 @@ bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
 				<< " strips=" << strips.size() << " total=" << count
 				<< " @" << porting::getTimeMs() << "\n";
 
-	return activateFocused(env);
+	return true;
 }
