@@ -260,6 +260,7 @@ public:
 	void setFocusIndicatorVisible(bool visible) override { m_show_focus = visible; }
 	bool triggerBackClose() override;
 	s32 getFormGeneration() const override { return m_form_generation; }
+	bool hasHeldItem() const override { return m_selected_item != nullptr; }
 
 	// --- Gamepad container activation seam (T9 increment 1) ---
 

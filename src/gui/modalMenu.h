@@ -108,6 +108,12 @@ public:
 	/// pointer alone doesn't change there. Default: 0 (static).
 	virtual s32 getFormGeneration() const { return 0; }
 
+	/// True while the menu holds a picked-up stack (gamepad inventory flow).
+	/// The focus navigator uses this to keep section-button cycling out of
+	/// the way of an in-progress item move: bumpers switch tabs, not items
+	/// (round 11g). Default: false.
+	virtual bool hasHeldItem() const { return false; }
+
 	/// Moves the menu's gamepad activation cursor to target @p index and
 	/// updates hover feedback accordingly (e.g. an inventory slot highlight).
 	/// A negative index clears all such feedback. Default: no-op.

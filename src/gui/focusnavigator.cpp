@@ -613,20 +613,28 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 	case FocusNavAction::SectionPrev:
 	case FocusNavAction::SectionNext: {
 		// Menu-level section cycling. The menu handles a real tab control;
-		// when it has none, jump between its inventory lists (chest <->
-		// backpack, creative grid <-> hotbar — round 11); only when there are
-		// no lists either, cycle a detected horizontal strip of similarly-
-		// sized buttons (button-based tabs — round 7). Container lists come
-		// first because they are the primary content of an inventory menu
-		// and what the player steers with section buttons — especially while
-		// carrying a stack. Cycling a button strip first used to win here
-		// and yank focus onto Mineclonia's creative category buttons, away
-		// from the carried item (round 11e: "I lose focus on the item").
+		// when it has none, fall back to cycling a detected horizontal strip
+		// of similarly-sized buttons (button-based tabs, e.g. Mineclonia's
+		// inventory — round 7); when it has neither, cycle the menu's
+		// inventory lists (chest <-> backpack fast transfer — round 11).
 		// Navigation owns these bindings, so the event is consumed either
 		// way — like movement events, which are consumed even when no step
 		// fires.
 		s32 direction = match.action == FocusNavAction::SectionPrev ? -1 : 1;
+		// Bumpers switch tabs, not items (CEO round 11g): while a stack is
+		// held, section buttons are inert. Cycling or activating a tab would
+		// rewrite the list under the selection (clearing the carried item)
+		// or yank focus away from it — both were live reports. The item flow
+		// is steered with the D-pad (incl. the clipped-list exit) and LT.
+		if (m_menu->hasHeldItem()) {
+			if (g_settings->getBool("gamepad_menu_nav_debug"))
+				infostream << "[focusnav] section cycle blocked (carrying) @"
+						<< porting::getTimeMs() << "\n";
+			return true;
+		}
 		bool handled = m_menu->cycleSection(direction);
+		if (!handled)
+			handled = cycleButtonStrip(env, direction);
 		if (!handled) {
 			s32 widget_count = (s32)m_menu->getFocusableElements().size();
 			s32 point_idx = m_nav_index - widget_count;
@@ -643,8 +651,6 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 				handled = true;
 			}
 		}
-		if (!handled)
-			handled = cycleButtonStrip(env, direction);
 		if (g_settings->getBool("gamepad_menu_nav_debug"))
 			infostream << "[focusnav] section cycle (" << direction << ") "
 					<< (handled ? "handled" : "no sections")
@@ -1070,15 +1076,9 @@ bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
 	s32 elem_idx = button_element[strip[next_pos]];
 	gui::IGUIElement *target = elements[elem_idx];
 
-	// Focus the target and record it — but do NOT activate. Cycling a
-	// button strip must not fire the buttons' actions: Mineclonia's
-	// creative categories are plain buttons whose activation re-sends the
-	// formspec and rewrites the shared item list under a held stack, which
-	// clears the carried item (round 11 live reports: "bumper made the
-	// item disappear"). Console convention keeps activation on the activate
-	// button (A); real tab controls (the main menu) switch immediately via
-	// cycleSection/EGET_TAB_CHANGED instead. A formspec swap from a later
-	// activation is recovered by the fid resync.
+	// Focus the target and record it, then activate through the same path as
+	// pressing A on a button (activateFocused -> EGET_BUTTON_CLICKED). A tab
+	// switch that re-sends the formspec is recovered by the fid resync.
 	m_nav_index = elem_idx;
 	m_last_widget_fid = target->getID();
 	m_last_section_fid = target->getID();
@@ -1095,5 +1095,5 @@ bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
 				<< " strips=" << strips.size() << " total=" << count
 				<< " @" << porting::getTimeMs() << "\n";
 
-	return true;
+	return activateFocused(env);
 }
