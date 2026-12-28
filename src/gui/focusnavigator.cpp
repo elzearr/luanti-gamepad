@@ -9,6 +9,7 @@
 #include "util/basic_macros.h" // CONTAINS
 
 #include <IGUIEnvironment.h>
+#include <IGUICheckBox.h>   // checkbox activation (T-0004 round 3)
 #include <IGUITabControl.h> // tab-header cycling (T-0004)
 
 #include <algorithm>
@@ -129,6 +130,10 @@ s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 {
 	const bool vertical = dy != 0;
 	const s32 direction_sign = vertical ? dy : dx;
+	// Section headers (tab controls) are never horizontal targets: they span
+	// wide bands at the top of menus and would win every fallback from below
+	// (T-0004 round 3 — "left from the world list lands on the tabs").
+	const bool skip_headers = !vertical;
 
 	// Tier 1: same row (horizontal move) / same column (vertical move).
 	// "Same" means the candidate's cross-axis rect band strictly overlaps the
@@ -145,6 +150,8 @@ s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 		if (delta_primary * direction_sign <= 0)
 			continue; // not in the pressed half-plane (or exactly co-located)
 
+		if (skip_headers && c.section_header)
+			continue;
 		s32 cand_lo = vertical ? c.rect.UpperLeftCorner.X : c.rect.UpperLeftCorner.Y;
 		s32 cand_hi = vertical ? c.rect.LowerRightCorner.X : c.rect.LowerRightCorner.Y;
 		s32 cur_lo = vertical ? current_rect.UpperLeftCorner.X : current_rect.UpperLeftCorner.Y;
@@ -177,6 +184,8 @@ s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 		s32 delta_primary = vertical ? c.center.Y - current_center.Y
 				: c.center.X - current_center.X;
 		if (delta_primary * direction_sign <= 0)
+			continue;
+		if (skip_headers && c.section_header)
 			continue;
 		s32 delta_cross = vertical ? std::abs(c.center.X - current_center.X)
 				: std::abs(c.center.Y - current_center.Y);
@@ -228,11 +237,52 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 	if (menu != m_menu || menu->getFormGeneration() != m_form_gen) {
 		// The top menu changed (opened, closed or a dialog was stacked on
 		// top), or the same menu rebuilt its widgets from a new formspec —
-		// the mainmenu reuses one GUIFormSpecMenu for tabs and dialogs, so
-		// the pointer alone doesn't change there: navigation starts over.
+		// the mainmenu reuses one GUIFormSpecMenu for tabs and dialogs.
+		//
+		// A regeneration under the same menu happens while Lua reacts to a
+		// navigation action (tab switch, activation). Named widgets are
+		// re-focused by name during the reparse, so Irrlicht's focus then
+		// already points at a live candidate; tab headers are not re-focused
+		// by the parser, leaving focus on the orphaned previous-generation
+		// element (the environment's focus reference keeps it alive). Either
+		// way the navigation position can usually be restored from focus —
+		// only fall back to starting over when it can't be identified.
+		bool same_menu = (menu == m_menu);
+		gui::IGUIElement *focused = same_menu ? env->getFocus() : nullptr;
 		m_menu = menu;
 		m_form_gen = menu->getFormGeneration();
 		resetState();
+
+		if (focused) {
+			auto elements = menu->getFocusableElements();
+			s32 restored = -1;
+			for (size_t i = 0; i < elements.size(); i++) {
+				if (elements[i] == focused) {
+					restored = (s32)i;
+					break;
+				}
+			}
+			if (restored < 0 &&
+					focused->getType() == gui::EGUIET_TAB_CONTROL) {
+				// Orphaned header from the previous generation: match by ID
+				// and type. Header IDs are stable across regenerations of
+				// the same tab structure (they are parsed first).
+				s32 old_id = focused->getID();
+				for (size_t i = 0; i < elements.size(); i++) {
+					if (elements[i]->getType() == gui::EGUIET_TAB_CONTROL &&
+							elements[i]->getID() == old_id) {
+						restored = (s32)i;
+						break;
+					}
+				}
+			}
+			if (restored >= 0) {
+				m_nav_index = restored;
+				env->setFocus(elements[restored]);
+				menu->setFocusIndicatorVisible(true);
+				menu->showActivationPoint(-1);
+			}
+		}
 	}
 
 	FocusNavBindings bindings = loadFocusNavBindings();
@@ -378,7 +428,8 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 	candidates.reserve(elements.size() + points.size());
 	for (gui::IGUIElement *element : elements) {
 		core::rect<s32> rect = element->getAbsolutePosition();
-		candidates.push_back({rect.getCenter(), rect});
+		candidates.push_back({rect.getCenter(), rect,
+				element->getType() == gui::EGUIET_TAB_CONTROL});
 	}
 	for (size_t i = 0; i < points.size(); i++) {
 		// getActivationRects() is parallel to getActivationPoints(); a missing
@@ -517,18 +568,26 @@ bool FocusNavigator::activateFocused(gui::IGUIEnvironment *env)
 	if (!focused->getParent())
 		return false;
 
-	// Deliver exactly the GUI event that CGUIButton emits on a mouse click or
-	// Enter/Space release (a button-click equivalent at the GUI level -- no
-	// synthetic key events anywhere). Other widget types are left to normal
-	// handling.
-	if (focused->getType() != gui::EGUIET_BUTTON)
+	// Deliver exactly the GUI event that the widget itself emits on a mouse
+	// click or Enter/Space release (GUI-level equivalents -- no synthetic key
+	// events anywhere). Other widget types are left to normal handling.
+	gui::EGUI_EVENT_TYPE activation = gui::EGET_BUTTON_CLICKED;
+	if (focused->getType() == gui::EGUIET_CHECK_BOX) {
+		// Toggle first, then notify: exactly what CGUICheckBox does on
+		// Space/Enter release. The menu reads the new state back from the
+		// widget when it builds the field table for Lua.
+		auto *checkbox = static_cast<gui::IGUICheckBox *>(focused);
+		checkbox->setChecked(!checkbox->isChecked());
+		activation = gui::EGET_CHECKBOX_CHANGED;
+	} else if (focused->getType() != gui::EGUIET_BUTTON) {
 		return false;
+	}
 
 	SEvent event;
 	event.EventType = EET_GUI_EVENT;
 	event.GUIEvent.Caller = focused;
 	event.GUIEvent.Element = 0;
-	event.GUIEvent.EventType = gui::EGET_BUTTON_CLICKED;
+	event.GUIEvent.EventType = activation;
 	focused->getParent()->OnEvent(event);
 	return true;
 }

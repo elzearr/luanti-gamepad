@@ -131,6 +131,11 @@ private:
 struct FocusCandidate {
 	v2s32 center;         // absolute screen center
 	core::rect<s32> rect; // absolute rect
+	/// True for tab-header widgets (section headers). Horizontal moves never
+	/// target these: a header cycles its tabs in place while focused and is
+	/// otherwise reached by vertical moves, so it must not capture left/right
+	/// from anywhere below it (T-0004 round 3).
+	bool section_header = false;
 };
 
 /// Spatial focus selection in two tiers. Exactly one of @p dx / @p dy must be
@@ -147,6 +152,10 @@ struct FocusCandidate {
 /// Tier 2 (fallback, only when nothing is aligned): half-plane nearest with a
 /// double-weighted cross-axis penalty, so an element nearly in line still beats
 /// a nearer but far-off-axis one.
+///
+/// Horizontal moves never select section headers (@p FocusCandidate's
+/// section_header): tab headers span wide bands at the top of menus and would
+/// otherwise win every fallback from anywhere below them.
 s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 		const v2s32 &current_center, const core::rect<s32> &current_rect,
 		s32 dx, s32 dy);

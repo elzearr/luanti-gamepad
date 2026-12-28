@@ -125,9 +125,11 @@ TEST_CASE("spatial selection: stock Online tab (CEO re-validation)", "[focusnavi
 	// Geometry transcribed from builtin/mainmenu/tab_online.lua (formspec
 	// units x100), including the selected-server overlay. Candidates are in
 	// formspec creation order — widgets first, then table rows appended as
-	// activation points (the navigator's ordering). The description textarea
-	// is not a candidate: it has no field name, so it isn't writable and thus
-	// not a tab stop.
+	// activation points (the navigator's ordering). The table WIDGET is not a
+	// candidate (T-0004 round 3): its rows are the activation points, and a
+	// widget candidate would double-cover the list region. The description
+	// textarea is not a candidate either: it has no field name, so it isn't
+	// writable and thus not a tab stop.
 	std::vector<FocusCandidate> menu = {
 		rectCandidate(25, 25, 725, 100),     // 0: te_search
 		rectCandidate(725, 25, 800, 100),    // 1: btn_mp_search
@@ -143,11 +145,10 @@ TEST_CASE("spatial selection: stock Online tab (CEO re-validation)", "[focusnavi
 		rectCandidate(1375, 130, 1425, 180), // 11: btn_view_mods (overlay)
 		rectCandidate(1425, 130, 1475, 180), // 12: btn_view_clients (overlay)
 		rectCandidate(1475, 130, 1525, 180), // 13: btn_add_favorite (overlay)
-		rectCandidate(25, 100, 950, 680),    // 14: servers table widget
 	};
 	// Server rows: row height ~50, bands [100+50i, 150+50i], full table width.
 	for (s32 i = 0; i < 11; i++)
-		menu.push_back(rectCandidate(25, 100 + 50 * i, 950, 150 + 50 * i)); // 15..25
+		menu.push_back(rectCandidate(25, 100 + 50 * i, 950, 150 + 50 * i)); // 14..24
 
 	// Bug 1 (reproduced): from Port, the old center-only scoring picked the
 	// overlay URL button below-left (|1350-1462| + 2*|155-87| = 248) over
@@ -164,7 +165,7 @@ TEST_CASE("spatial selection: stock Online tab (CEO re-validation)", "[focusnavi
 	CHECK(nextFocusSpatialIndex(menu, menu[9].center, menu[9].rect, -1, 0) == 8);
 
 	// Target model: down from the search/X/Refresh row enters the server list.
-	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, 1) == 15);
+	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, 1) == 14);
 
 	// The "Website" button: down from the address row lands on the overlay
 	// URL button when a server is selected (same-column alignment; it wins
@@ -173,16 +174,16 @@ TEST_CASE("spatial selection: stock Online tab (CEO re-validation)", "[focusnavi
 
 	// Target model: left from Name reaches the server list — the row whose
 	// center is nearest the field's row wins the primary tie.
-	CHECK(nextFocusSpatialIndex(menu, menu[6].center, menu[6].rect, -1, 0) == 23);
+	CHECK(nextFocusSpatialIndex(menu, menu[6].center, menu[6].rect, -1, 0) == 22);
 
 	// Up/down cycle through rows one by one (same column, nearest band).
-	CHECK(nextFocusSpatialIndex(menu, menu[15].center, menu[15].rect, 0, 1) == 16);
-	CHECK(nextFocusSpatialIndex(menu, menu[16].center, menu[16].rect, 0, -1) == 15);
+	CHECK(nextFocusSpatialIndex(menu, menu[14].center, menu[14].rect, 0, 1) == 15);
+	CHECK(nextFocusSpatialIndex(menu, menu[15].center, menu[15].rect, 0, -1) == 14);
 
 	// Up from the first row exits to the search field above (nearest aligned
 	// candidate; it wins the primary tie with the X/Refresh buttons on
 	// cross-center offset).
-	CHECK(nextFocusSpatialIndex(menu, menu[15].center, menu[15].rect, 0, -1) == 0);
+	CHECK(nextFocusSpatialIndex(menu, menu[14].center, menu[14].rect, 0, -1) == 0);
 
 	// Layout edge: nothing above the search row.
 	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, -1) == -1);
@@ -192,22 +193,139 @@ TEST_CASE("spatial selection: stock Content/Local tab list and action row", "[fo
 	// Same shape on both tabs: a package/world list (table) with an action
 	// button directly below it — tab_content.lua's ContentDB button under the
 	// package table, tab_local.lua's Delete/Select Mods/New row under the
-	// world textlist. Geometry x100 from the Lua sources.
-	std::vector<FocusCandidate> menu = {
-		rectCandidate(40, 100, 670, 560), // 0: list widget
-	};
+	// world textlist. Geometry x100 from the Lua sources. The table widget is
+	// not a candidate (T-0004 round 3): the rows are the activation points.
+	std::vector<FocusCandidate> menu;
 	for (s32 i = 0; i < 9; i++)
-		menu.push_back(rectCandidate(40, 100 + 50 * i, 670, 150 + 50 * i)); // 1..9: rows
-	menu.push_back(rectCandidate(40, 580, 670, 670)); // 10: action button below
+		menu.push_back(rectCandidate(40, 100 + 50 * i, 670, 150 + 50 * i)); // 0..8: rows
+	menu.push_back(rectCandidate(40, 580, 670, 670)); // 9: action button below
 
-	// Seed lands on the list widget (topmost edge, leftmost tie).
+	// Seed lands on the first row (topmost edge).
 	CHECK(readingOrderFirst(menu) == 0);
 
 	// Down from the bottom row reaches the action button (same column).
-	CHECK(nextFocusSpatialIndex(menu, menu[9].center, menu[9].rect, 0, 1) == 10);
+	CHECK(nextFocusSpatialIndex(menu, menu[8].center, menu[8].rect, 0, 1) == 9);
 
 	// The list top is a layout edge: nothing above the first row.
-	CHECK(nextFocusSpatialIndex(menu, menu[1].center, menu[1].rect, 0, -1) == -1);
+	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, -1) == -1);
+}
+
+TEST_CASE("section headers are never horizontal targets", "[focusnavigator]") {
+	// Round 3 regression: the mainmenu tab header spans the full form width at
+	// the top of the menu; with plain scoring it won every horizontal fallback
+	// from anywhere below it ("left from the world list lands on the tabs").
+	// Horizontal moves skip it entirely; vertical moves still reach it — that
+	// is how navigation enters (and leaves) headers.
+	FocusCandidate header = rectCandidate(0, 0, 1550, 85);
+	header.section_header = true;
+	const std::vector<FocusCandidate> menu = {
+		header,                                    // 0: tab header
+		rectCandidate(525, 572, 847, 652),         // 1: Delete
+		rectCandidate(1018, 677, 1512, 757),       // 2: Play
+		rectCandidate(525, 172, 1512, 222),        // 3: first list row
+	};
+
+	// Left from Delete: nothing else is left of it.
+	CHECK(nextFocusSpatialIndex(menu, menu[1].center, menu[1].rect, -1, 0) == -1);
+	// Left from Play falls back to Delete (the header is skipped).
+	CHECK(nextFocusSpatialIndex(menu, menu[2].center, menu[2].rect, -1, 0) == 1);
+	// Right from the first row reaches Play below-right (header skipped).
+	CHECK(nextFocusSpatialIndex(menu, menu[3].center, menu[3].rect, 1, 0) == 2);
+	// Up from the first row reaches the header (vertical moves don't skip).
+	CHECK(nextFocusSpatialIndex(menu, menu[3].center, menu[3].rect, 0, -1) == 0);
+	// Up from Play reaches the list row above it, not the header directly.
+	CHECK(nextFocusSpatialIndex(menu, menu[2].center, menu[2].rect, 0, -1) == 3);
+}
+
+TEST_CASE("spatial selection: stock Local tab world list chain (round 3)",
+		"[focusnavigator]") {
+	// Geometry transcribed from builtin/mainmenu/tab_local.lua through the
+	// fstk tabview wrapper (content shifted down by the 0.85u header band),
+	// x100 units. The world textlist's widget is not a candidate — its rows
+	// are the activation points. Checkbox widths/half-heights are font
+	// estimates; every asserted landing below holds across the plausible
+	// ranges (checkbox half-height 12..30px keeps the damage band overlapping
+	// the first row and the creative band clear of it).
+	FocusCandidate header = rectCandidate(0, 0, 1550, 85);
+	header.section_header = true;
+	std::vector<FocusCandidate> menu = {
+		header,                                    // 0: maintab header (15.5u wide)
+		rectCandidate(525, 572, 847, 652),         // 1: world_delete
+		rectCandidate(857, 572, 1180, 652),        // 2: world_configure (Select Mods)
+		rectCandidate(1190, 572, 1512, 652),       // 3: world_create (New)
+		rectCandidate(37, 127, 207, 157),          // 4: cb_creative_mode
+		rectCandidate(37, 146, 202, 176),          // 5: cb_enable_damage
+		rectCandidate(37, 202, 177, 232),          // 6: cb_server (Host Server)
+		rectCandidate(1018, 677, 1512, 757),       // 7: play
+	};
+	// World rows: list [525,172]-[1512,562], row height 50 -> 7 rows (8..14).
+	for (s32 i = 0; i < 7; i++)
+		menu.push_back(rectCandidate(525, 172 + 50 * i, 1512, 222 + 50 * i));
+
+	// Seed lands on the header (topmost).
+	CHECK(readingOrderFirst(menu) == 0);
+
+	// Down from the header lands on the topmost content element: the header
+	// spans the full form width, so every candidate is column-aligned (tier 1)
+	// and the nearest one wins — the creative checkbox, first in the settings
+	// column. From there, down walks the checkboxes and then enters the list.
+	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, 1) == 4);
+	// Down through rows steps one row at a time (same column).
+	CHECK(nextFocusSpatialIndex(menu, menu[8].center, menu[8].rect, 0, 1) == 9);
+	// Down from the last row exits the list to the Delete/Select Mods/New row:
+	// all three align on the column and Select Mods wins the cross-center tie
+	// (it sits centered under the list).
+	CHECK(nextFocusSpatialIndex(menu, menu[14].center, menu[14].rect, 0, 1) == 2);
+	// Down from Select Mods reaches Play (the only column-aligned candidate
+	// below it) — the CEO's "down, down, Play" chain.
+	CHECK(nextFocusSpatialIndex(menu, menu[2].center, menu[2].rect, 0, 1) == 7);
+
+	// Left from the top rows reaches the settings checkbox column, never the
+	// tabs: row 0's band overlaps the damage checkbox (tier 1), row 1 the host
+	// checkbox, and from row 2 down nothing aligns so the fallback picks the
+	// nearest left-half-plane candidate (the Delete row — the only thing left
+	// of the lower rows).
+	CHECK(nextFocusSpatialIndex(menu, menu[8].center, menu[8].rect, -1, 0) == 5);
+	CHECK(nextFocusSpatialIndex(menu, menu[9].center, menu[9].rect, -1, 0) == 6);
+	CHECK(nextFocusSpatialIndex(menu, menu[10].center, menu[10].rect, -1, 0) == 1);
+	// No horizontal move from anywhere in the list ever selects the header.
+	for (s32 i = 8; i <= 14; i++) {
+		s32 left = nextFocusSpatialIndex(menu, menu[i].center, menu[i].rect, -1, 0);
+		CHECK(left != 0);
+	}
+}
+
+TEST_CASE("spatial selection: stock Content tab subtab chain (round 3)",
+		"[focusnavigator]") {
+	// Geometry transcribed from builtin/mainmenu/tab_content.lua through the
+	// fstk tabview wrapper (content shifted by the 0.85u header band), x100
+	// units. The subtab header has an explicit size (no auto width); the
+	// package table's widget is not a candidate — its rows are the activation
+	// points. This is the CEO's model: subtab row, one down the list, one
+	// more down Browse.
+	FocusCandidate subtab = rectCandidate(40, 125, 670, 185);
+	subtab.section_header = true;
+	std::vector<FocusCandidate> menu = {
+		subtab,                            // 0: content_subtab header
+		rectCandidate(40, 665, 670, 755),  // 1: btn_contentdb (Browse)
+	};
+	// Package rows: table [40,185]-[670,645], row height 50 -> 9 rows (2..10).
+	for (s32 i = 0; i < 9; i++)
+		menu.push_back(rectCandidate(40, 185 + 50 * i, 670, 235 + 50 * i));
+
+	// Down from the subtab header enters the first row of the list.
+	CHECK(nextFocusSpatialIndex(menu, menu[0].center, menu[0].rect, 0, 1) == 2);
+	// Down through the rows steps one row at a time.
+	CHECK(nextFocusSpatialIndex(menu, menu[2].center, menu[2].rect, 0, 1) == 3);
+	// Down from the last row exits the list to the Browse button.
+	CHECK(nextFocusSpatialIndex(menu, menu[10].center, menu[10].rect, 0, 1) == 1);
+	// Up from the first row returns to the subtab header (headers are
+	// vertical targets; left/right on a focused header cycles its tabs).
+	CHECK(nextFocusSpatialIndex(menu, menu[2].center, menu[2].rect, 0, -1) == 0);
+	// Horizontal moves on rows never target the header; nothing else shares
+	// the column, so they are layout edges (no wrap-around).
+	CHECK(nextFocusSpatialIndex(menu, menu[5].center, menu[5].rect, -1, 0) == -1);
+	CHECK(nextFocusSpatialIndex(menu, menu[5].center, menu[5].rect, 1, 0) == -1);
 }
 
 TEST_CASE("tab cycling math", "[focusnavigator]") {

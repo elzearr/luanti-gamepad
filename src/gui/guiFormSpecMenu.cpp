@@ -264,6 +264,21 @@ std::vector<gui::IGUIElement *> GUIFormSpecMenu::getFocusableElements()
 		gui::IGUIElement *element = getElementFromId(s.fid, true);
 		if (!element || !element->isEnabled() || !element->isVisible())
 			continue;
+		// Table widgets don't participate: their visible rows are already
+		// activation points (buildPadTargets), and keeping the widget as a
+		// candidate double-covers the list region — vertical moves from the
+		// list would be trapped stepping between rows instead of exiting to
+		// the next control, and focus on the widget itself never syncs the
+		// row selection Lua reads back. Rows carry selection and activation.
+		bool is_table = false;
+		for (const auto &table : m_tables) {
+			if (table.second == element) {
+				is_table = true;
+				break;
+			}
+		}
+		if (is_table)
+			continue;
 		// Tab-stoppable widgets participate: this matches the keyboard TAB
 		// focus model and excludes scrollbars and containers. m_fields is in
 		// formspec creation order, which is the visual order for menus.
