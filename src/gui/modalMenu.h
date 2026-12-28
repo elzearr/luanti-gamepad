@@ -113,6 +113,15 @@ public:
 	/// A negative index clears all such feedback. Default: no-op.
 	virtual void showActivationPoint(s32 index) {}
 
+	/// Moves the menu's synthetic pointer (m_pointer) to @p pos. Focus
+	/// navigation uses this to resync the pointer after a formspec
+	/// regeneration re-seeds focus: a held item stack is drawn at the
+	/// pointer, and without the resync it stays parked at the previous
+	/// page's coordinates — the carried stack appeared "stuck" over
+	/// unrelated widgets there (round 11: over the armor section after a
+	/// creative-menu page switch).
+	void setPointerPos(v2s32 pos) { m_pointer = pos; }
+
 	/// Scrolls the menu's scroll containers so that the activation target at
 	/// @p index (see getActivationPoints) is inside the visible window. No-op
 	/// when the target is a table row, already visible, or not inside a

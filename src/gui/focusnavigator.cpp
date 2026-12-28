@@ -487,6 +487,14 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 			env->setFocus(elements[restored]);
 			menu->setFocusIndicatorVisible(true);
 			menu->showActivationPoint(-1);
+			// Resync the synthetic pointer to the restored focus. A held
+			// stack is drawn at the pointer, and the stale pointer from the
+			// previous generation parks it over unrelated widgets of the new
+			// page (round 11: the carried stack appeared "stuck" over the
+			// armor section after a creative-menu page switch — the old
+			// grid coordinates land exactly there).
+			menu->setPointerPos(
+					elements[restored]->getAbsolutePosition().getCenter());
 		}
 	}
 
