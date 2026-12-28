@@ -174,6 +174,14 @@ struct FocusCandidate {
 	/// otherwise reached by vertical moves, so it must not capture left/right
 	/// from anywhere below it (T-0004 round 3).
 	bool section_header = false;
+	/// True for a background/container widget whose rect strictly contains
+	/// another widget's rect: navigation never focuses it, because the
+	/// contained widget is the real target. Set by markContainedWidgets().
+	/// Some games build one control from two stacked focusable elements --
+	/// Mineclonia's inventory tabs are a background button with an icon
+	/// button inside it -- and without this suppression each tab would be two
+	/// focus stops (T-0004 round 7).
+	bool skip = false;
 };
 
 /// Spatial focus selection in two tiers. Exactly one of @p dx / @p dy must be
@@ -208,6 +216,30 @@ s32 readingOrderFirst(const std::vector<FocusCandidate> &candidates);
 /// Returns -1 when there is nothing to cycle (@p count <= 0). Used for
 /// left/right on a focused tab header (T-0004).
 s32 cycleTabIndex(s32 active, s32 count, s32 direction);
+
+/// Marks background/container widgets for suppression. A widget candidate
+/// (one of the first @p widget_count entries) is marked @c skip when its rect
+/// strictly contains another widget candidate's rect: the contained widget is
+/// the real target, so the container must never take focus — one stop per
+/// visual element. Some games build one control from two stacked focusable
+/// elements (Mineclonia's inventory tabs are a background button with an icon
+/// button inside it); without this each tab would be two focus stops (T-0004
+/// round 7). Activation points (indices >= @p widget_count) are never
+/// containers. Geometry-only; the vector is not resized, so candidate indices
+/// stay aligned with the menu's element/activation-point lists.
+void markContainedWidgets(std::vector<FocusCandidate> &candidates,
+		size_t widget_count);
+
+/// Finds the topmost horizontal "tab strip" among @p candidates, which the
+/// caller has already filtered to tab-like widgets (plain buttons with
+/// background suppression applied). Groups them into horizontal rows and
+/// returns the left-to-right indices of the topmost row that qualifies as a
+/// strip: at least 4 members whose heights are within a factor of two. Empty
+/// when no row qualifies (an ordinary button row such as a dialog's
+/// confirm/cancel is never mistaken for tabs). Used for LB/RB section
+/// cycling where the menu has no real tab control and its tabs are plain
+/// buttons (T-0004 round 7).
+std::vector<s32> findTopButtonStrip(const std::vector<FocusCandidate> &candidates);
 
 class GUIModalMenu;
 
@@ -253,6 +285,13 @@ private:
 	/// accumulates the inventory's left-drag stacks (bulk fill).
 	void stepDrag(s32 direction);
 	bool activateFocused(gui::IGUIEnvironment *env);
+	/// LB/RB fallback for menus without a real tab control: cycles the
+	/// topmost horizontal strip of similarly-sized buttons (button-based tabs,
+	/// e.g. Mineclonia's inventory), focusing and activating the next one
+	/// through the same path as pressing A on a button. Returns false when no
+	/// strip qualifies. Only reached when the menu's cycleSection() found no
+	/// tab control (T-0004 round 7).
+	bool cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction);
 	/// Point-region index of the current navigation position (m_nav_index
 	/// minus the widget count). Valid while m_activate_held is set; the
 	/// release path uses it to finalize at the last swept cell.
@@ -278,6 +317,11 @@ private:
 	/// instead of starting over. Field IDs are assigned by parse order and are
 	/// stable across a regeneration of the same structure.
 	s32 m_last_widget_fid = -1;
+	/// Field ID of the last button that section cycling (LB/RB) activated on a
+	/// button strip, so consecutive presses keep cycling the same strip even if
+	/// focus moved away in between. -1 when none yet. Reset with the navigation
+	/// state.
+	s32 m_last_section_fid = -1;
 	/// True between an activation-button press in the point region and its
 	/// release: movement sweeps cells (stepDrag) instead of moving focus, and
 	/// the release finalizes the held drag.

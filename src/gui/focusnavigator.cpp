@@ -179,6 +179,8 @@ s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 	s32 best_cross_center = 0;
 	for (size_t i = 0; i < candidates.size(); i++) {
 		const FocusCandidate &c = candidates[i];
+		if (c.skip)
+			continue; // background/container widget: never a target (round 7)
 		s32 delta_primary = vertical ? c.center.Y - current_center.Y
 				: c.center.X - current_center.X;
 		if (delta_primary * direction_sign <= 0)
@@ -215,6 +217,8 @@ s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 	s32 best_score = 0;
 	for (size_t i = 0; i < candidates.size(); i++) {
 		const FocusCandidate &c = candidates[i];
+		if (c.skip)
+			continue; // background/container widget: never a target (round 7)
 		s32 delta_primary = vertical ? c.center.Y - current_center.Y
 				: c.center.X - current_center.X;
 		if (delta_primary * direction_sign <= 0)
@@ -236,6 +240,8 @@ s32 readingOrderFirst(const std::vector<FocusCandidate> &candidates)
 {
 	s32 best = -1;
 	for (size_t i = 0; i < candidates.size(); i++) {
+		if (candidates[i].skip)
+			continue; // background/container widget: never a seed (round 7)
 		if (best < 0 ||
 				candidates[i].rect.UpperLeftCorner.Y < candidates[best].rect.UpperLeftCorner.Y ||
 				(candidates[i].rect.UpperLeftCorner.Y == candidates[best].rect.UpperLeftCorner.Y &&
@@ -253,6 +259,105 @@ s32 cycleTabIndex(s32 active, s32 count, s32 direction)
 	if (next < 0)
 		next += count; // wrap backwards at the first tab
 	return next;
+}
+
+void markContainedWidgets(std::vector<FocusCandidate> &candidates,
+		size_t widget_count)
+{
+	for (size_t i = 0; i < widget_count; i++) {
+		if (candidates[i].skip)
+			continue;
+		for (size_t j = 0; j < widget_count; j++) {
+			if (i == j)
+				continue;
+			const core::rect<s32> &outer = candidates[i].rect;
+			const core::rect<s32> &inner = candidates[j].rect;
+			// i is a background for j when it strictly contains it: j is the
+			// real target, so i must never take focus. Mutual containment is
+			// impossible here (the rects differ), so nested chains mark
+			// every container and leave only the innermost widget.
+			bool contains =
+					outer.UpperLeftCorner.X <= inner.UpperLeftCorner.X &&
+					outer.UpperLeftCorner.Y <= inner.UpperLeftCorner.Y &&
+					outer.LowerRightCorner.X >= inner.LowerRightCorner.X &&
+					outer.LowerRightCorner.Y >= inner.LowerRightCorner.Y &&
+					outer != inner;
+			if (contains) {
+				candidates[i].skip = true;
+				break;
+			}
+		}
+	}
+}
+
+std::vector<s32> findTopButtonStrip(const std::vector<FocusCandidate> &candidates)
+{
+	// A strip needs at least this many buttons; fewer is an ordinary button
+	// row (a dialog's confirm/cancel/...), not a tab strip.
+	static constexpr size_t MIN_STRIP_MEMBERS = 4;
+
+	if (candidates.size() < MIN_STRIP_MEMBERS)
+		return {};
+
+	// Sort by vertical position (then horizontal for stability) so rows are
+	// built top-to-bottom.
+	std::vector<s32> by_y;
+	by_y.reserve(candidates.size());
+	for (size_t i = 0; i < candidates.size(); i++)
+		by_y.push_back((s32)i);
+	std::stable_sort(by_y.begin(), by_y.end(), [&candidates](s32 a, s32 b) {
+		if (candidates[a].center.Y != candidates[b].center.Y)
+			return candidates[a].center.Y < candidates[b].center.Y;
+		return candidates[a].center.X < candidates[b].center.X;
+	});
+
+	// Greedy row grouping: a button joins the current row while its center is
+	// within half the row's representative (smallest-so-far) height. Tabs sit
+	// on one horizontal line; vertically stacked buttons fall into separate
+	// rows and never reach the member count.
+	std::vector<std::vector<s32>> rows;
+	std::vector<s32> row;
+	s32 row_ref_y = 0;
+	s32 row_height = 0;
+	for (s32 idx : by_y) {
+		s32 h = candidates[idx].rect.getHeight();
+		if (row.empty()) {
+			row.push_back(idx);
+			row_ref_y = candidates[idx].center.Y;
+			row_height = h;
+		} else if (std::abs(candidates[idx].center.Y - row_ref_y) <= row_height / 2) {
+			row.push_back(idx);
+			row_height = std::min(row_height, h);
+		} else {
+			rows.push_back(row);
+			row.assign(1, idx);
+			row_ref_y = candidates[idx].center.Y;
+			row_height = h;
+		}
+	}
+	if (!row.empty())
+		rows.push_back(row);
+
+	// Topmost qualifying row (rows come out top-to-bottom), left-to-right.
+	for (const std::vector<s32> &r : rows) {
+		if (r.size() < MIN_STRIP_MEMBERS)
+			continue;
+		s32 min_h = candidates[r[0]].rect.getHeight();
+		s32 max_h = min_h;
+		for (s32 idx : r) {
+			s32 h = candidates[idx].rect.getHeight();
+			min_h = std::min(min_h, h);
+			max_h = std::max(max_h, h);
+		}
+		if (max_h > min_h * 2)
+			continue; // mixed sizes: not a uniform tab strip
+		std::vector<s32> strip = r;
+		std::stable_sort(strip.begin(), strip.end(), [&candidates](s32 a, s32 b) {
+			return candidates[a].center.X < candidates[b].center.X;
+		});
+		return strip;
+	}
+	return {};
 }
 
 // Direction index for the digital-movement release gate (DigitalMoveGate).
@@ -464,11 +569,20 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		return m_menu->triggerBackClose();
 	case FocusNavAction::SectionPrev:
 	case FocusNavAction::SectionNext: {
-		// Menu-level section cycling; the menu decides whether it has
-		// switchable sections (no-op otherwise). Navigation owns these
-		// bindings, so the event is consumed either way — like movement
-		// events, which are consumed even when no step fires.
-		m_menu->cycleSection(match.action == FocusNavAction::SectionPrev ? -1 : 1);
+		// Menu-level section cycling. The menu handles a real tab control;
+		// when it has none, fall back to cycling a detected horizontal strip
+		// of similarly-sized buttons (button-based tabs, e.g. Mineclonia's
+		// inventory — round 7). Navigation owns these bindings, so the event
+		// is consumed either way — like movement events, which are consumed
+		// even when no step fires.
+		s32 direction = match.action == FocusNavAction::SectionPrev ? -1 : 1;
+		bool handled = m_menu->cycleSection(direction);
+		if (!handled)
+			handled = cycleButtonStrip(env, direction);
+		if (g_settings->getBool("gamepad_menu_nav_debug"))
+			infostream << "[focusnav] section cycle (" << direction << ") "
+					<< (handled ? "handled" : "no sections")
+					<< " @" << porting::getTimeMs() << "\n";
 		return true;
 	}
 	case FocusNavAction::RightClick:
@@ -514,6 +628,7 @@ void FocusNavigator::resetState()
 	m_move_gate.reset();
 	m_last_activate_point_idx = -1;
 	m_last_activate_ms = 0;
+	m_last_section_fid = -1;
 	m_stepper_up.reset();
 	m_stepper_down.reset();
 	m_stepper_left.reset();
@@ -570,6 +685,14 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 	if (candidates.empty())
 		return;
 
+	// Suppress background/container widgets that strictly contain another
+	// focusable widget: the contained widget is the real target, so one visual
+	// element is one focus stop (round 7 — Mineclonia's inventory tabs are a
+	// background button with an icon button inside it). Geometry-only; the
+	// vector keeps its size, so the widget/point index alignment with
+	// m_nav_index is unaffected.
+	markContainedWidgets(candidates, elements.size());
+
 	// Widget-territory indices re-sync with the actual focus in case it moved
 	// via mouse or TAB since the last navigation step. Activation-point
 	// indices have no Irrlicht focus to re-sync with and are kept as-is.
@@ -590,6 +713,12 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 	} else {
 		current = -1; // unset or out of range
 	}
+
+	// A background-suppressed widget never holds the navigation position: if
+	// focus landed on one (a mouse click on the background of a stacked
+	// control), re-seed instead of navigating from it.
+	if (current >= 0 && current < (s32)candidates.size() && candidates[current].skip)
+		current = -1;
 
 	// Tab headers are section switches: left/right on a focused header cycles
 	// its tabs instead of moving focus (gamepad convention; LB/RB keeps
@@ -731,4 +860,87 @@ bool FocusNavigator::activateFocused(gui::IGUIEnvironment *env)
 	event.GUIEvent.EventType = activation;
 	focused->getParent()->OnEvent(event);
 	return true;
+}
+
+bool FocusNavigator::cycleButtonStrip(gui::IGUIEnvironment *env, s32 direction)
+{
+	auto elements = m_menu->getFocusableElements();
+
+	// Widget candidates with background suppression (same assembly as
+	// moveFocus), so each tab contributes one stop: its icon, not the
+	// background button behind it.
+	std::vector<FocusCandidate> candidates;
+	candidates.reserve(elements.size());
+	for (gui::IGUIElement *element : elements) {
+		core::rect<s32> rect = element->getAbsolutePosition();
+		candidates.push_back({rect.getCenter(), rect,
+				element->getType() == gui::EGUIET_TAB_CONTROL});
+	}
+	markContainedWidgets(candidates, candidates.size());
+
+	// Strip members: plain, non-suppressed buttons. Other widget types
+	// (checkboxes, tab controls, …) and activation points are never tabs.
+	std::vector<FocusCandidate> buttons;
+	std::vector<s32> button_element; // strip-candidate index -> element index
+	for (size_t i = 0; i < elements.size(); i++) {
+		if (candidates[i].skip ||
+				elements[i]->getType() != gui::EGUIET_BUTTON)
+			continue;
+		buttons.push_back(candidates[i]);
+		button_element.push_back((s32)i);
+	}
+
+	std::vector<s32> strip = findTopButtonStrip(buttons);
+	if (strip.empty())
+		return false;
+
+	// Current strip position: the focused widget when it is a strip member,
+	// else the button section cycling last activated (by field ID), else
+	// none (first press lands on an end of the strip).
+	s32 current = -1;
+	gui::IGUIElement *focused = env->getFocus();
+	for (size_t pos = 0; pos < strip.size(); pos++) {
+		if (elements[button_element[strip[pos]]] == focused) {
+			current = (s32)pos;
+			break;
+		}
+	}
+	if (current < 0 && m_last_section_fid >= 0) {
+		for (size_t pos = 0; pos < strip.size(); pos++) {
+			if (elements[button_element[strip[pos]]]->getID() == m_last_section_fid) {
+				current = (s32)pos;
+				break;
+			}
+		}
+	}
+
+	// Wrap-around step; with no current position, land on the strip's first
+	// (forward) or last (backward) button.
+	s32 count = (s32)strip.size();
+	s32 next_pos = current < 0 ?
+			(direction > 0 ? 0 : count - 1) :
+			(current + direction + count) % count;
+
+	s32 elem_idx = button_element[strip[next_pos]];
+	gui::IGUIElement *target = elements[elem_idx];
+
+	// Focus the target and record it, then activate through the same path as
+	// pressing A on a button (activateFocused -> EGET_BUTTON_CLICKED). A tab
+	// switch that re-sends the formspec is recovered by the fid resync.
+	m_nav_index = elem_idx;
+	m_last_widget_fid = target->getID();
+	m_last_section_fid = target->getID();
+	env->setFocus(target);
+	m_menu->setFocusIndicatorVisible(true);
+	m_menu->showActivationPoint(-1);
+
+	if (g_settings->getBool("gamepad_menu_nav_debug"))
+		infostream << "[focusnav] section cycle (" << (direction < 0 ? "prev" : "next")
+				<< ") current=" << current << " -> #" << elem_idx
+				<< " fid=" << m_last_section_fid
+				<< " center=(" << candidates[elem_idx].center.X << ","
+				<< candidates[elem_idx].center.Y << ")"
+				<< " strip=" << count << " @" << porting::getTimeMs() << "\n";
+
+	return activateFocused(env);
 }

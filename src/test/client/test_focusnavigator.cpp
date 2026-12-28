@@ -340,6 +340,132 @@ TEST_CASE("tab cycling math", "[focusnavigator]") {
 	CHECK(cycleTabIndex(0, 0, 1) == -1); // nothing to cycle
 }
 
+TEST_CASE("contained background widgets are suppressed", "[focusnavigator]") {
+	// Round 7: Mineclonia's inventory tabs are two stacked focusable buttons
+	// — a background button with an icon button inside it. Both are real click
+	// targets, but navigation must present one stop per visual element: the
+	// contained icon, never the background.
+	FocusCandidate background = rectCandidate(216, 32, 286, 99); // outer, 70x67
+	FocusCandidate icon = rectCandidate(227, 43, 274, 90);       // inner, 47x47
+	std::vector<FocusCandidate> candidates = { background, icon };
+
+	markContainedWidgets(candidates, candidates.size());
+	CHECK(candidates[0].skip);       // background is suppressed
+	CHECK_FALSE(candidates[1].skip); // icon stays the target
+
+	// The suppressed background is never a navigation target or a seed.
+	CHECK(nextFocusSpatialIndex(candidates, icon.center, icon.rect, 1, 0) == -1);
+	CHECK(readingOrderFirst(candidates) == 1);
+
+	// Nested chains mark every container and leave only the innermost widget.
+	std::vector<FocusCandidate> nested = {
+		rectCandidate(0, 0, 300, 300),     // 0: outermost
+		rectCandidate(50, 50, 250, 250),   // 1: middle
+		rectCandidate(100, 100, 150, 150), // 2: innermost
+	};
+	markContainedWidgets(nested, nested.size());
+	CHECK(nested[0].skip);
+	CHECK(nested[1].skip);
+	CHECK_FALSE(nested[2].skip);
+
+	// Partially overlapping (non-containing) widgets both stay: suppression is
+	// strictly about containment, not overlap.
+	std::vector<FocusCandidate> overlap = {
+		rectCandidate(0, 0, 100, 100),
+		rectCandidate(50, 50, 150, 150),
+	};
+	markContainedWidgets(overlap, overlap.size());
+	CHECK_FALSE(overlap[0].skip);
+	CHECK_FALSE(overlap[1].skip);
+
+	// Identical rects: neither strictly contains the other, so both stay.
+	std::vector<FocusCandidate> identical = {
+		rectCandidate(10, 10, 60, 60),
+		rectCandidate(10, 10, 60, 60),
+	};
+	markContainedWidgets(identical, identical.size());
+	CHECK_FALSE(identical[0].skip);
+	CHECK_FALSE(identical[1].skip);
+
+	// Activation points (indices >= widget_count) are never containers and are
+	// never suppressed, even when a container widget covers one.
+	std::vector<FocusCandidate> with_point = {
+		rectCandidate(0, 0, 300, 300),     // 0: widget (container)
+		rectCandidate(100, 100, 150, 150), // 1: widget (target)
+		rectCandidate(50, 50, 60, 60),     // 2: activation point inside 0
+	};
+	markContainedWidgets(with_point, 2); // only the first two are widgets
+	CHECK(with_point[0].skip);
+	CHECK_FALSE(with_point[1].skip);
+	CHECK_FALSE(with_point[2].skip);
+}
+
+TEST_CASE("top button strip detection", "[focusnavigator]") {
+	// Round 7: LB/RB cycles button-based tabs (no real tab control). The
+	// topmost horizontal row of at least 4 similarly-sized buttons is the
+	// strip; ordinary button rows and vertical stacks are not.
+
+	// A clean row of 5 uniform buttons is the strip, left-to-right even when
+	// the input is out of order.
+	std::vector<FocusCandidate> row = {
+		rectCandidate(300, 30, 370, 100),
+		rectCandidate(0, 30, 70, 100),
+		rectCandidate(150, 30, 220, 100),
+		rectCandidate(450, 30, 520, 100),
+		rectCandidate(600, 30, 670, 100),
+	};
+	std::vector<s32> strip = findTopButtonStrip(row);
+	REQUIRE(strip.size() == 5);
+	CHECK(strip[0] == 1); // leftmost (x=0)
+	CHECK(strip[1] == 2); // x=150
+	CHECK(strip[2] == 0); // x=300
+	CHECK(strip[3] == 3); // x=450
+	CHECK(strip[4] == 4); // x=600
+
+	// Fewer than 4 members: not a strip (a dialog confirm/cancel row).
+	std::vector<FocusCandidate> trio = {
+		rectCandidate(0, 30, 70, 100),
+		rectCandidate(150, 30, 220, 100),
+		rectCandidate(300, 30, 370, 100),
+	};
+	CHECK(findTopButtonStrip(trio).empty());
+
+	// Two qualifying rows: the topmost wins even when it is listed second.
+	std::vector<FocusCandidate> two_rows = {
+		rectCandidate(0, 500, 70, 570),    // bottom row A
+		rectCandidate(150, 500, 220, 570), // bottom row B
+		rectCandidate(300, 500, 370, 570), // bottom row C
+		rectCandidate(450, 500, 520, 570), // bottom row D
+		rectCandidate(0, 30, 70, 100),     // top row A
+		rectCandidate(150, 30, 220, 100),  // top row B
+		rectCandidate(300, 30, 370, 100),  // top row C
+		rectCandidate(450, 30, 520, 100),  // top row D
+	};
+	strip = findTopButtonStrip(two_rows);
+	REQUIRE(strip.size() == 4);
+	CHECK(strip[0] == 4); // topmost row, leftmost
+	CHECK(strip[3] == 7);
+
+	// Vertically stacked buttons (one per row) never form a strip.
+	std::vector<FocusCandidate> column = {
+		rectCandidate(0, 0, 70, 70),
+		rectCandidate(0, 100, 70, 170),
+		rectCandidate(0, 200, 70, 270),
+		rectCandidate(0, 300, 70, 370),
+	};
+	CHECK(findTopButtonStrip(column).empty());
+
+	// A row with mixed sizes (heights differing by more than 2x) is not a
+	// uniform tab strip.
+	std::vector<FocusCandidate> mixed_sizes = {
+		rectCandidate(0, 30, 70, 100),   // height 70
+		rectCandidate(150, 30, 220, 100),// height 70
+		rectCandidate(300, 30, 370, 100),// height 70
+		rectCandidate(450, 60, 520, 70), // height 10 (tiny)
+	};
+	CHECK(findTopButtonStrip(mixed_sizes).empty());
+}
+
 TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {
 	SECTION("fires once per full excursion") {
 		FocusAxisStepper stepper;
