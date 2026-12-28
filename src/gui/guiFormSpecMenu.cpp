@@ -450,8 +450,19 @@ bool GUIFormSpecMenu::handleContainerAction(GamepadContainerAction action, s32 i
 	case GamepadContainerAction::ActivateRelease:
 		return simulateGamepadRelease(center);
 	case GamepadContainerAction::RightClick:
+		// X = fine control (1 item): place 1 with a held stack (right
+		// click), or take 1 from a slot with an empty hand — the wheel
+		// event, because right-click-empty would take half, which Y owns.
+		// Tables keep the plain right click.
+		if (targets[index].list && !m_selected_item)
+			return simulateGamepadWheelDown(center);
 		return simulateGamepadRightClick(center);
 	case GamepadContainerAction::WheelDown:
+		// Y = half: take half from a slot with an empty hand (right click;
+		// the wheel-empty take-1 is X's now), or nudge the held amount
+		// with the wheel event. Tables keep the plain wheel.
+		if (targets[index].list && !m_selected_item)
+			return simulateGamepadRightClick(center);
 		return simulateGamepadWheelDown(center);
 	case GamepadContainerAction::ShiftActivate:
 		return simulateGamepadLeftClick(center, true);

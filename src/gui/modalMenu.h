@@ -35,8 +35,8 @@ enum class GamepadContainerAction {
 	                     // or slot pickup-all (gather matching stacks)
 	DragMove,        // move with left button held: accumulate drag stacks (bulk fill)
 	ActivateRelease, // left release only: finalize the dragged sweep or no-op
-	RightClick,      // right click pair: half take / place 1 / drop 1
-	WheelDown,       // wheel down event: take 1 / +1 held / pull 1
+	RightClick,      // fine control: place 1 (held) / take 1 (empty hand)
+	WheelDown,       // half: take half (empty hand) / nudge held amount
 	ShiftActivate,   // left click pair with Shift: quick-move / ring move
 };
 
