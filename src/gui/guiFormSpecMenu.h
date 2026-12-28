@@ -410,6 +410,12 @@ protected:
 	std::vector<std::pair<std::string, GUIScrollContainer *>> m_scroll_containers;
 
 	std::unique_ptr<GUIInventoryList::ItemSpec> m_selected_item;
+	/// Item name captured at pickup. The selection is a reference to the
+	/// source slot; if that slot's item identity changes underneath (a mod
+	/// rebuilding the list — Mineclonia's creative pages sort and replace
+	/// one shared list), the held selection is invalidated instead of
+	/// silently becoming — and placing — a different item (round 11).
+	std::string m_selected_item_name;
 	u16 m_selected_amount = 0;
 	bool m_selected_dragging = false;
 	ItemStack m_selected_swap;

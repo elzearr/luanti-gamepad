@@ -4662,6 +4662,7 @@ void GUIFormSpecMenu::updateSelectedItem()
 			} else {
 				// Grab selected item from the crafting result list
 				m_selected_item = std::make_unique<GUIInventoryList::ItemSpec>(s);
+				m_selected_item_name = item.name;
 				m_selected_amount = item.count;
 				m_selected_dragging = false;
 			}
@@ -4677,8 +4678,9 @@ void GUIFormSpecMenu::updateSelectedItem()
 ItemStack GUIFormSpecMenu::verifySelectedItem()
 {
 	// If the selected stack has become empty for some reason, deselect it.
-	// If the selected stack has become inaccessible, deselect it.
-	// If the selected stack has become smaller, adjust m_selected_amount.
+	// If the selected stack has become inaccessible, or its source slot now
+	// holds a different item (identity changed under the selection), deselect
+	// it. If the selected stack has become smaller, adjust m_selected_amount.
 	// Return the selected stack.
 
 	if (m_selected_item) {
@@ -4699,7 +4701,13 @@ ItemStack GUIFormSpecMenu::verifySelectedItem()
 						m_selected_amount = std::min(m_selected_amount, stack.count);
 					}
 
-					if (!stack.empty())
+					// A non-empty source whose item identity changed under the
+					// selection is not a valid selection either: the held stack
+					// would silently become — and place — the new occupant
+					// (Mineclonia's creative pages replace one shared sorted
+					// list, so every slot index changes item on a page switch).
+					if (!stack.empty() && (m_selected_item_name.empty() ||
+							stack.name == m_selected_item_name))
 						return stack;
 				}
 			}
@@ -4721,15 +4729,22 @@ ItemStack GUIFormSpecMenu::verifySelectedItem()
 					&& (u32)m_selected_item->i < v_list->getSize();
 			bool v_src_empty = !v_reachable || v_list
 					->getItem(m_selected_item->i).empty();
+			// Round 11: the source holds a different item than at pickup —
+			// the held stack would morph into — and place — the new occupant.
+			bool v_name_changed = v_reachable && !v_src_empty &&
+					!m_selected_item_name.empty() &&
+					v_list->getItem(m_selected_item->i).name != m_selected_item_name;
 			infostream << "[focusnav] selection cleared (amount="
 					<< m_selected_amount
 					<< " src=" << m_selected_item->inventoryloc.dump()
 					<< ":" << m_selected_item->listname
 					<< ":" << m_selected_item->i
 					<< " reachable=" << v_reachable
-					<< " src_empty=" << v_src_empty << ")\n";
+					<< " src_empty=" << v_src_empty
+					<< " name_changed=" << v_name_changed << ")\n";
 		}
 		m_selected_item.reset();
+		m_selected_item_name.clear();
 		m_selected_amount = 0;
 		m_selected_dragging = false;
 	}
@@ -5268,6 +5283,7 @@ bool GUIFormSpecMenu::OnEvent(const SEvent& event)
 				} else {
 					// No shift: select item
 					m_selected_item = std::make_unique<GUIInventoryList::ItemSpec>(s);
+					m_selected_item_name = list_s->getItem(s.i).name;
 					m_selected_amount = count;
 					m_selected_dragging = button != BET_WHEEL_DOWN;
 				}
@@ -5463,6 +5479,7 @@ bool GUIFormSpecMenu::OnEvent(const SEvent& event)
 			} else if (m_held_mouse_button == BET_LEFT) {
 				// Start picking up items
 				m_selected_item = std::make_unique<GUIInventoryList::ItemSpec>(s);
+				m_selected_item_name = list_s->getItem(s.i).name;
 				m_selected_amount = s_count;
 				m_selected_dragging = true;
 			}
@@ -5769,6 +5786,7 @@ bool GUIFormSpecMenu::OnEvent(const SEvent& event)
 		if (m_selected_amount == 0 && !m_left_dragging) {
 			m_selected_swap.clear();
 			m_selected_item.reset();
+			m_selected_item_name.clear();
 			m_selected_amount = 0;
 			m_selected_dragging = false;
 		}
