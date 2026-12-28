@@ -439,12 +439,12 @@ bool GUIFormSpecMenu::handleContainerAction(GamepadContainerAction action, s32 i
 		return simulateGamepadPress(center);
 	case GamepadContainerAction::ActivateDoubleClick:
 		// Double-tap activation: tables take it as a double-click (DCL —
-		// e.g. the world list plays the pointed world). Non-table targets
-		// (inventory slots) have no double-click semantics and keep the
-		// plain press, so a quick double-tap there is just two picks.
+		// e.g. the world list plays the pointed world). Inventory slots
+		// take it as the mouse's pickup-all double-click: the held stack
+		// gathers every matching stack of the list.
 		if (targets[index].table)
 			return simulateGamepadDoubleClick(center);
-		return simulateGamepadPress(center);
+		return simulateGamepadPickupAll(center);
 	case GamepadContainerAction::DragMove:
 		return simulateGamepadDragMove(center);
 	case GamepadContainerAction::ActivateRelease:

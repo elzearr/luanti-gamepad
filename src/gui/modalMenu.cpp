@@ -258,6 +258,20 @@ bool GUIModalMenu::simulateGamepadDoubleClick(v2s32 pos)
 			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
 }
 
+bool GUIModalMenu::simulateGamepadPickupAll(v2s32 pos)
+{
+	// Inventory slots resolve the mouse's pickup-all double-click (gather
+	// every matching stack of the list into the held stack) from a
+	// DOUBLE_CLICK event — but only while the inventory's left-drag wait
+	// state is active, which a preceding press enters. The first tap's
+	// press already picked the stack up, so this sends the second press
+	// (entering the wait state) followed by the DOUBLE_CLICK that gathers.
+	simulateGamepadMouseClick(pos, EMIE_LMOUSE_PRESSED_DOWN,
+			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
+	return simulateGamepadMouseClick(pos, EMIE_LMOUSE_DOUBLE_CLICK,
+			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
+}
+
 bool GUIModalMenu::simulateGamepadDragMove(v2s32 pos)
 {
 	// Move with the left button held down — exactly what a touch drag does

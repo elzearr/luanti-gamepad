@@ -264,8 +264,9 @@ public:
 	/// Window for a double-tap on the same activation point: one press
 	/// selects (the pointed row's click), a second press within the window
 	/// activates it (double-click — the mainmenu world list plays the
-	/// pointed world). Matches the engine's listbox/table double-click
-	/// window.
+	/// pointed world; inventory slots gather every matching stack into the
+	/// held stack, the mouse's pickup-all). Matches the engine's listbox/
+	/// table double-click window.
 	static constexpr u64 DOUBLE_TAP_WINDOW_MS = 500;
 
 	/// Window in milliseconds within which an identical re-delivery of a
