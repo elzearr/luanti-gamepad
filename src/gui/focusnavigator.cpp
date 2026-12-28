@@ -5,6 +5,7 @@
 
 #include "gui/modalMenu.h"
 #include "log.h"      // infostream for the optional geometry dump
+#include "porting.h"  // porting::getTimeMs (movement cooldown, double-tap)
 #include "settings.h" // gamepad_menu_nav_debug
 #include "util/basic_macros.h" // CONTAINS
 
@@ -124,6 +125,39 @@ bool AnalogAxisStepper::feed(s16 value)
 	return false;
 }
 
+bool DigitalMoveGate::press(s32 dir, u64 now_ms)
+{
+	if (dir < 0 || dir >= 4)
+		return false;
+	bool fresh = !m_held[dir];
+	if (fresh)
+		m_held[dir] = true; // gate until released
+	if (!fresh)
+		return false; // repeat press while held: one step per physical press
+	if (now_ms - m_last_step_ms < COOLDOWN_MS)
+		return false; // jitter backstop (also covers sub-ms-tick spam)
+	m_last_step_ms = now_ms;
+	return true;
+}
+
+void DigitalMoveGate::release(s32 dir)
+{
+	if (dir >= 0 && dir < 4)
+		m_held[dir] = false;
+}
+
+bool DigitalMoveGate::isHeld(s32 dir) const
+{
+	return dir >= 0 && dir < 4 && m_held[dir];
+}
+
+void DigitalMoveGate::reset()
+{
+	for (int i = 0; i < 4; i++)
+		m_held[i] = false;
+	m_last_step_ms = 0;
+}
+
 s32 nextFocusSpatialIndex(const std::vector<FocusCandidate> &candidates,
 		const v2s32 &current_center, const core::rect<s32> &current_rect,
 		s32 dx, s32 dy)
@@ -219,6 +253,21 @@ s32 cycleTabIndex(s32 active, s32 count, s32 direction)
 	if (next < 0)
 		next += count; // wrap backwards at the first tab
 	return next;
+}
+
+// Direction index for the digital-movement release gate (DigitalMoveGate).
+// 0=up,1=down,2=left,3=right; -1 for anything that is not a movement
+// direction. Kept in sync with the up/down/left/right binding checks in the
+// movement-release re-arm below.
+static s32 moveDirIndex(FocusNavAction action)
+{
+	switch (action) {
+	case FocusNavAction::Up:    return 0;
+	case FocusNavAction::Down:  return 1;
+	case FocusNavAction::Left:  return 2;
+	case FocusNavAction::Right: return 3;
+	default:                    return -1;
+	}
 }
 
 /*
@@ -317,6 +366,23 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		}
 	}
 
+	// Release-gating for digital movement: a movement-button release re-arms
+	// its direction so the next press steps again. Releases never match in
+	// matchFocusNavEvent, so this is checked separately (same pattern as the
+	// activation release above). Without it a held/repeating D-pad button
+	// would keep stepping; with it, one physical press = one step.
+	if (event.EventType == EET_GAMEPAD_BUTTON_EVENT &&
+			!event.GamepadButtonEvent.PressedDown) {
+		KeyPress kp(event.GamepadButtonEvent);
+		s32 dir = -1;
+		if (CONTAINS(bindings.up, kp))         dir = 0;
+		else if (CONTAINS(bindings.down, kp))  dir = 1;
+		else if (CONTAINS(bindings.left, kp))  dir = 2;
+		else if (CONTAINS(bindings.right, kp)) dir = 3;
+		if (dir >= 0)
+			m_move_gate.release(dir);
+	}
+
 	FocusNavMatch match = matchFocusNavEvent(event, bindings);
 
 	switch (match.action) {
@@ -339,7 +405,15 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 			}
 			step = stepper && stepper->feed(match.axis_magnitude);
 		} else {
-			step = true;
+			// Digital (D-pad/button) movement goes through the release gate:
+			// one step per physical press (a held/auto-repeating button stays
+			// gated until released), with a cooldown backstop against event
+			// jitter. See DigitalMoveGate.
+			s32 dir = moveDirIndex(match.action);
+			bool fresh = !m_move_gate.isHeld(dir);
+			step = m_move_gate.press(dir, porting::getTimeMs());
+			if (!step && fresh && g_settings->getBool("gamepad_menu_nav_debug"))
+				infostream << "[focusnav] move suppressed (cooldown)\n";
 		}
 		if (step) {
 			s32 dx = 0, dy = 0;
@@ -365,11 +439,25 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		// Activation-point region: press-and-hold. The left press happens now
 		// (pickup or drag start), movement while held sweeps cells, and the
 		// release above finalizes — the touch drag translation (T9 step 0 §4).
+		// A second press on the same point within the double-tap window
+		// activates instead of selecting: 1×A selects the pointed row, 2×A
+		// starts it (the table's DCL path — the world list plays the pointed
+		// world). Non-table targets keep the press (see handleContainerAction).
 		s32 point_idx = m_nav_index - widget_count;
 		if (point_idx < 0 || point_idx >= (s32)m_menu->getActivationPoints().size())
 			return false;
+		u64 now = porting::getTimeMs();
+		bool double_tap = (point_idx == m_last_activate_point_idx &&
+				now - m_last_activate_ms < DOUBLE_TAP_WINDOW_MS);
+		m_last_activate_point_idx = point_idx;
+		m_last_activate_ms = now;
+		if (g_settings->getBool("gamepad_menu_nav_debug"))
+			infostream << "[focusnav] activate point #" << point_idx
+					<< (double_tap ? " (double-tap)" : "") << "\n";
 		m_activate_held = true;
-		return m_menu->handleContainerAction(GamepadContainerAction::ActivatePress,
+		return m_menu->handleContainerAction(
+				double_tap ? GamepadContainerAction::ActivateDoubleClick
+						: GamepadContainerAction::ActivatePress,
 				point_idx);
 	}
 	case FocusNavAction::Back:
@@ -423,6 +511,9 @@ void FocusNavigator::resetState()
 {
 	m_nav_index = -1;
 	m_activate_held = false;
+	m_move_gate.reset();
+	m_last_activate_point_idx = -1;
+	m_last_activate_ms = 0;
 	m_stepper_up.reset();
 	m_stepper_down.reset();
 	m_stepper_left.reset();
@@ -533,7 +624,7 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 		// Validation aid: dump the candidate geometry and the chosen index so
 		// runtime layouts can be checked against expectations without guessing.
 		infostream << "[focusnav] step (" << dx << "," << dy << ") from #" << current
-				<< " -> #" << next << "\n";
+				<< " -> #" << next << " @" << porting::getTimeMs() << "\n";
 		for (size_t i = 0; i < candidates.size(); i++) {
 			const FocusCandidate &c = candidates[i];
 			infostream << "[focusnav]   #" << i

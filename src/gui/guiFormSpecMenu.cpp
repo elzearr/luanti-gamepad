@@ -354,13 +354,13 @@ void GUIFormSpecMenu::showActivationPoint(s32 index)
 {
 	auto targets = buildPadTargets();
 
-	// Inventory lists show hover on the pointed slot and clear it everywhere
-	// else (hover is transient). Table rows are different: selection is
-	// stateful — Lua reads it back via get_textlist_index — so a table only
-	// ever gets its selection moved to the focused row, never cleared when
-	// focus leaves the list. Clearing would unmark the player's choice (and
-	// break e.g. "Play" reading the selected world) as soon as focus moves
-	// to a button.
+	// Hover follows the gamepad focus and is transient: it marks the pointed
+	// slot/row and clears everywhere else, for inventory lists and tables
+	// alike. It is focus feedback only — the committed table selection (what
+	// Lua reads back via get_textlist_index, and what "Play" acts on) moves
+	// exclusively on a real click (gamepad A on a row), so a selection
+	// survives focus movement: select a world, press down, Play still plays
+	// the selected world.
 	for (GUIInventoryList *list : m_inventorylists) {
 		s32 hovered = -1;
 		if (index >= 0 && index < (s32)targets.size() &&
@@ -373,11 +373,14 @@ void GUIFormSpecMenu::showActivationPoint(s32 index)
 		GUITable *gt = table.second;
 		if (!gt)
 			continue;
-		if (index >= 0 && index < (s32)targets.size() && targets[index].table == gt) {
+		s32 hovered = 0; // setHovered() is 1-based; <= 0 clears
+		if (index >= 0 && index < (s32)targets.size() &&
+				targets[index].table == gt) {
 			s32 abs = gt->getVisibleRowAbsoluteIndex(targets[index].row_i);
 			if (abs >= 0)
-				gt->setSelected(abs + 1); // setSelected() is 1-based
+				hovered = abs + 1;
 		}
+		gt->setHovered(hovered);
 	}
 }
 
@@ -391,6 +394,14 @@ bool GUIFormSpecMenu::handleContainerAction(GamepadContainerAction action, s32 i
 
 	switch (action) {
 	case GamepadContainerAction::ActivatePress:
+		return simulateGamepadPress(center);
+	case GamepadContainerAction::ActivateDoubleClick:
+		// Double-tap activation: tables take it as a double-click (DCL —
+		// e.g. the world list plays the pointed world). Non-table targets
+		// (inventory slots) have no double-click semantics and keep the
+		// plain press, so a quick double-tap there is just two picks.
+		if (targets[index].table)
+			return simulateGamepadDoubleClick(center);
 		return simulateGamepadPress(center);
 	case GamepadContainerAction::DragMove:
 		return simulateGamepadDragMove(center);

@@ -117,6 +117,13 @@ public:
 	// Autoscroll to make the selected row fully visible
 	void setSelected(s32 index);
 
+	// Row the gamepad focus currently hovers: absolute 1-based index (same
+	// convention as setSelected()); <= 0 clears. Purely visual focus
+	// feedback — unlike setSelected() it follows the gamepad focus and fires
+	// no table events; the committed selection only moves on a real click
+	// (gamepad A on a row), so a selection survives focus movement.
+	void setHovered(s32 index);
+
 	// Number of currently visible rows (scroll position applied).
 	s32 getVisibleRowCount() const
 	{
@@ -135,8 +142,9 @@ public:
 	bool getRowRect(s32 visible_row_i, core::rect<s32> *out) const;
 
 	// Absolute (0-based) index of the row visible at @p visible_row_i, or -1
-	// if out of range. Lets activation targets translate into selection state
-	// (setSelected() is 1-based). Used for gamepad row feedback (T-0004).
+	// if out of range. Lets activation targets translate into hover/selection
+	// state (setHovered()/setSelected() are 1-based). Used for gamepad row
+	// feedback (T-0004).
 	s32 getVisibleRowAbsoluteIndex(s32 visible_row_i) const
 	{
 		if (visible_row_i < 0 || visible_row_i >= (s32)m_visible_rows.size())
@@ -218,6 +226,11 @@ protected:
 	s32 m_selected = -1; // index of row (1...n), or 0 if none selected
 	s32 m_sel_column = 0;
 	bool m_sel_doubleclick = false;
+	// Gamepad focus hover: absolute 1-based row (like getSelected()), -1 if
+	// the focus is not on a row. Transient focus feedback, drawn dimmer than
+	// the committed selection; moved by the navigator only, never fires
+	// table events.
+	s32 m_hovered = -1;
 
 	// Keyboard navigation stuff
 	u64 m_keynav_time = 0;

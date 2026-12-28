@@ -126,6 +126,44 @@ private:
 	bool m_armed = true;
 };
 
+/// Rate limiter for digital (D-pad / button) focus movement — the digital
+/// counterpart to FocusAxisStepper's stick-excursion hysteresis. It exists
+/// because some pads emit more D-pad events than there are physical presses
+/// (auto-repeat of a held button, double-fired events, contact-bounce
+/// chatter), which otherwise machine-guns the menu. Two mechanisms:
+///  - Release gating: a direction steps only on a fresh press and stays gated
+///    until that button is released, so a held/auto-repeating D-pad yields
+///    one step per physical press.
+///  - Cooldown backstop: any step within COOLDOWN_MS of the previous one
+///    (any direction) is suppressed, catching full press/release chatter
+///    cycles faster than the cooldown that release gating alone cannot see.
+/// Directions are indexed 0=up, 1=down, 2=left, 3=right (moveDirIndex()).
+class DigitalMoveGate {
+public:
+	/// Minimum interval between two steps (any direction), in milliseconds.
+	/// 100 ms still allows fast manual tapping. Analog sticks keep their
+	/// excursion hysteresis and are not time-gated.
+	static constexpr u64 COOLDOWN_MS = 100;
+
+	/// Records a press of direction @p dir's movement button at time
+	/// @p now_ms. Returns true when a focus step should fire: the press must
+	/// be fresh (that direction not already held) and the cooldown elapsed.
+	bool press(s32 dir, u64 now_ms);
+
+	/// Records a release of direction @p dir's movement button, re-arming it
+	/// so the next press steps again.
+	void release(s32 dir);
+
+	/// True while direction @p dir's button is held (pressed, not released).
+	bool isHeld(s32 dir) const;
+
+	void reset();
+
+private:
+	bool m_held[4] = {false, false, false, false};
+	u64 m_last_step_ms = 0;
+};
+
 /// One spatial navigation candidate: a focusable widget or activation target,
 /// with its absolute rect for row/column alignment (T-0004 increment 2).
 struct FocusCandidate {
@@ -187,6 +225,13 @@ namespace gui {
 /// normal GUI paths and is validated through manual in-game testing.
 class FocusNavigator {
 public:
+	/// Window for a double-tap on the same activation point: one press
+	/// selects (the pointed row's click), a second press within the window
+	/// activates it (double-click — the mainmenu world list plays the
+	/// pointed world). Matches the engine's listbox/table double-click
+	/// window.
+	static constexpr u64 DOUBLE_TAP_WINDOW_MS = 500;
+
 	/// Handles one gamepad event while @p menu is the top modal menu
 	/// (nullptr when no menu is open). @p env is the GUI environment used to
 	/// move focus. Returns true if the event was consumed by navigation;
@@ -237,6 +282,15 @@ private:
 	/// release: movement sweeps cells (stepDrag) instead of moving focus, and
 	/// the release finalizes the held drag.
 	bool m_activate_held = false;
+	/// Rate limiter for digital (D-pad/button) movement: release gating
+	/// (one step per physical press) plus a cooldown backstop against event
+	/// jitter. See DigitalMoveGate.
+	DigitalMoveGate m_move_gate;
+	/// Point-region index and timestamp of the last activation-button press,
+	/// for the double-tap translation (select → activate) in the point
+	/// region. Reset with the rest of the navigation state.
+	s32 m_last_activate_point_idx = -1;
+	u64 m_last_activate_ms = 0;
 	FocusAxisStepper m_stepper_up;
 	FocusAxisStepper m_stepper_down;
 	FocusAxisStepper m_stepper_left;

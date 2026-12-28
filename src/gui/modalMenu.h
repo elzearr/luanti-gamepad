@@ -31,6 +31,7 @@ struct PointerAction {
 /// inventory's left-drag stacks for bulk fills.
 enum class GamepadContainerAction {
 	ActivatePress,   // left press only: whole take / place, row select, drag start
+	ActivateDoubleClick, // second press of a double-tap: table DCL (activate)
 	DragMove,        // move with left button held: accumulate drag stacks (bulk fill)
 	ActivateRelease, // left release only: finalize the dragged sweep or no-op
 	RightClick,      // right click pair: half take / place 1 / drop 1
@@ -176,6 +177,7 @@ protected:
 	// masks stay here next to the touch precedent's own mask usage; menus
 	// above only pick gestures.
 	bool simulateGamepadPress(v2s32 pos);
+	bool simulateGamepadDoubleClick(v2s32 pos);
 	bool simulateGamepadDragMove(v2s32 pos);
 	bool simulateGamepadRelease(v2s32 pos);
 	bool simulateGamepadLeftClick(v2s32 pos, bool shift = false);

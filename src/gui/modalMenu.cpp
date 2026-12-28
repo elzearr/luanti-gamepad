@@ -248,6 +248,16 @@ bool GUIModalMenu::simulateGamepadPress(v2s32 pos)
 			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
 }
 
+bool GUIModalMenu::simulateGamepadDoubleClick(v2s32 pos)
+{
+	// Second press of a double-tap: the event shape the OS sends for a real
+	// mouse double-click. Tables translate it to their DCL selection event
+	// (the mainmenu world list plays the pointed world, the content list
+	// opens the pointed entry); their button-up release is a no-op.
+	return simulateGamepadMouseClick(pos, EMIE_LMOUSE_DOUBLE_CLICK,
+			SDL_BUTTON_MASK(SDL_BUTTON_LEFT));
+}
+
 bool GUIModalMenu::simulateGamepadDragMove(v2s32 pos)
 {
 	// Move with the left button held down — exactly what a touch drag does

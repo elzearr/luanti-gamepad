@@ -537,6 +537,14 @@ s32 GUITable::getSelected() const
 	return m_visible_rows[m_selected] + 1;
 }
 
+void GUITable::setHovered(s32 index)
+{
+	// Absolute 1-based row index, same convention as setSelected(); <= 0
+	// clears. No autoscroll and no events: hover only ever points at a row
+	// the gamepad focus can see, and the committed selection is untouched.
+	m_hovered = index;
+}
+
 void GUITable::setSelected(s32 index)
 {
 	s32 old_selected = m_selected;
@@ -688,11 +696,20 @@ void GUITable::draw()
 	for (s32 i = row_min; i < row_max; ++i) {
 		Row *row = &m_rows[m_visible_rows[i]];
 		bool is_sel = i == m_selected;
+		// Gamepad focus hover (absolute 1-based row): transient focus
+		// feedback, drawn as a dimmed highlight so it stays distinguishable
+		// from the committed selection's solid fill.
+		bool is_hov = !is_sel && m_hovered > 0
+				&& m_visible_rows[i] + 1 == m_hovered;
 		video::SColor color = m_color;
 
 		if (is_sel) {
 			skin->draw2DRectangle(this, m_highlight, row_rect, &client_clip);
 			color = m_highlight_text;
+		} else if (is_hov) {
+			video::SColor hover_color = m_highlight;
+			hover_color.setAlpha(u8(m_highlight.getAlpha() * 110 / 255));
+			skin->draw2DRectangle(this, hover_color, row_rect, &client_clip);
 		}
 
 		for (s32 j = 0; j < row->cellcount; ++j)

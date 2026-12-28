@@ -365,6 +365,61 @@ TEST_CASE("focus axis stepper hysteresis", "[focusnavigator]") {
 	}
 }
 
+TEST_CASE("digital move gate", "[focusnavigator]") {
+	// Direction indices mirror moveDirIndex(): 0=up, 1=down, 2=left, 3=right.
+	// Timestamps use a realistic base (ms) so the post-reset cooldown rewind is
+	// observable without tripping the "first press always passes" case.
+
+	SECTION("one step per physical press while held") {
+		DigitalMoveGate gate;
+		CHECK(gate.press(1, 1000));        // fresh DOWN press -> step
+		CHECK(gate.isHeld(1));            // direction latched until release
+		CHECK_FALSE(gate.press(1, 1100));  // auto-repeat while held -> no step
+		CHECK_FALSE(gate.press(1, 1200));  // still held -> no step
+		gate.release(1);                   // physical release re-arms
+		CHECK_FALSE(gate.isHeld(1));
+		CHECK(gate.press(1, 1300));       // next physical press -> step again
+	}
+
+	SECTION("cooldown backstop suppresses fast cross-direction presses") {
+		DigitalMoveGate gate;
+		CHECK(gate.press(1, 1000));        // DOWN steps; cooldown clock = 1000
+		CHECK_FALSE(gate.press(3, 1050));  // RIGHT fresh but within COOLDOWN_MS
+		gate.release(3);
+		CHECK(gate.press(3, 1150));       // past the window (1150-1000) -> step
+	}
+
+	SECTION("directions are independent") {
+		DigitalMoveGate gate;
+		CHECK(gate.press(1, 1000));        // DOWN steps
+		CHECK(gate.press(3, 1200));        // RIGHT is a different direction
+		CHECK_FALSE(gate.press(1, 1300));  // DOWN still held -> gated
+		gate.release(1);
+		CHECK(gate.press(1, 1400));        // DOWN re-armed -> step
+	}
+
+	SECTION("reset clears gating and rewinds the cooldown") {
+		DigitalMoveGate gate;
+		CHECK(gate.press(1, 1000));        // step; cooldown clock = 1000
+		CHECK(gate.isHeld(1));
+		gate.reset();
+		CHECK_FALSE(gate.isHeld(1));
+		// A press 50 ms after the last step would have been cooldown-suppressed;
+		// reset rewound the clock to 0, so it fires again.
+		CHECK(gate.press(1, 1050));
+	}
+
+	SECTION("out-of-range direction is inert") {
+		DigitalMoveGate gate;
+		CHECK_FALSE(gate.press(-1, 1000));
+		CHECK_FALSE(gate.press(4, 1000));
+		gate.release(-1);
+		gate.release(4);
+		CHECK_FALSE(gate.isHeld(-1));
+		CHECK_FALSE(gate.isHeld(4));
+	}
+}
+
 TEST_CASE("focus nav button mapping", "[focusnavigator]") {
 	auto bindings = makeDefaultLikeBindings();
 
