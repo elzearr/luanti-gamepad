@@ -386,6 +386,18 @@ static s32 moveDirIndex(FocusNavAction action)
 bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		const SEvent &event)
 {
+	// Raw gamepad button trace (debug only): every button event that reaches
+	// the navigator, with a millisecond stamp. Round 8 saw every activation
+	// logged as press + double-tap; this distinguishes a duplicated delivery
+	// (two "down" stamps in the same millisecond) from a real double press
+	// (stamps separated by the press interval).
+	if (event.EventType == EET_GAMEPAD_BUTTON_EVENT &&
+			g_settings->getBool("gamepad_menu_nav_debug"))
+		infostream << "[focusnav] raw btn=" << (int)event.GamepadButtonEvent.Button
+				<< (event.GamepadButtonEvent.PressedDown ? " down" : " up")
+				<< " dev=" << event.GamepadButtonEvent.ID
+				<< " @" << porting::getTimeMs() << "\n";
+
 	if (!menu || !env) {
 		m_menu = nullptr;
 		m_form_gen = -1;
@@ -534,7 +546,7 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 			default: break; // can't happen
 			}
 			if (m_activate_held)
-				stepDrag(dx != 0 ? dx : dy); // sweep cells while the activation is held
+				stepDrag(dx, dy); // sweep cells while the activation is held
 			else
 				moveFocus(env, dx, dy);
 		}
@@ -562,7 +574,8 @@ bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		m_last_activate_ms = now;
 		if (g_settings->getBool("gamepad_menu_nav_debug"))
 			infostream << "[focusnav] activate point #" << point_idx
-					<< (double_tap ? " (double-tap)" : "") << "\n";
+					<< (double_tap ? " (double-tap)" : "")
+					<< " @" << porting::getTimeMs() << "\n";
 		m_activate_held = true;
 		return m_menu->handleContainerAction(
 				double_tap ? GamepadContainerAction::ActivateDoubleClick
@@ -803,9 +816,10 @@ void FocusNavigator::moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy)
 	}
 }
 
-void FocusNavigator::stepDrag(s32 direction)
+void FocusNavigator::stepDrag(s32 dx, s32 dy)
 {
 	auto points = m_menu->getActivationPoints();
+	auto rects = m_menu->getActivationRects();
 	s32 widget_count = (s32)m_menu->getFocusableElements().size();
 	s32 point_idx = m_nav_index - widget_count;
 	if (point_idx < 0 || point_idx >= (s32)points.size()) {
@@ -815,11 +829,33 @@ void FocusNavigator::stepDrag(s32 direction)
 		return;
 	}
 
-	// Clamp at the ends of the activation region: a sweep never wraps back
-	// into widgets or around to the other end.
-	s32 next = point_idx + direction;
-	if (next < 0 || next >= (s32)points.size())
-		return;
+	s32 next;
+	if (dx != 0) {
+		// Horizontal sweep: the adjacent cell in the row, clamped at the
+		// ends — a sweep never wraps back into widgets or around to the
+		// other end.
+		next = point_idx + dx;
+		if (next < 0 || next >= (s32)points.size())
+			return;
+	} else {
+		// Vertical sweep: the cell above/below, chosen spatially with the
+		// same alignment rules as moveFocus. Linear +-1 would slide
+		// sideways along the row instead of changing rows (round 8: "can
+		// move left/right but not up/down" while dragging).
+		std::vector<FocusCandidate> candidates;
+		candidates.reserve(points.size());
+		for (size_t i = 0; i < points.size(); i++)
+			candidates.push_back({points[i],
+					i < rects.size() ? rects[i] : core::rect<s32>(),
+					false, false});
+		s32 found = nextFocusSpatialIndex(candidates, points[point_idx],
+				(point_idx < (s32)rects.size() ? rects[point_idx]
+						: core::rect<s32>()),
+				0, dy);
+		if (found < 0)
+			return; // layout edge: nothing above/below
+		next = found;
+	}
 
 	m_nav_index = widget_count + next;
 	m_menu->showActivationPoint(next);
@@ -852,6 +888,18 @@ bool FocusNavigator::activateFocused(gui::IGUIEnvironment *env)
 
 	if (!focused->getParent())
 		return false;
+
+	// Debug trace (round 8): widget activations (tabs, checkboxes, buttons)
+	// left no trace before — a tab switched with A was invisible in the log.
+	// Log the element identity so the dump/fid correlation can follow it.
+	if (g_settings->getBool("gamepad_menu_nav_debug")) {
+		core::rect<s32> rect = focused->getAbsolutePosition();
+		infostream << "[focusnav] activate widget fid=" << focused->getID()
+				<< " type=" << focusNavTypeToken(focused->getType())
+				<< " center=(" << rect.getCenter().X << ","
+				<< rect.getCenter().Y << ")"
+				<< " @" << porting::getTimeMs() << "\n";
+	}
 
 	// Deliver exactly the GUI event that the widget itself emits on a mouse
 	// click or Enter/Space release (GUI-level equivalents -- no synthetic key

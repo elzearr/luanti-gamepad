@@ -4481,6 +4481,29 @@ ItemStack GUIFormSpecMenu::verifySelectedItem()
 		}
 
 		// selection was not valid
+		if (g_settings->getBool("gamepad_menu_nav_debug")) {
+			// Round-8 trace: a selection cleared while its amount is still > 0
+			// and the source slot is unreachable/empty means a held stack
+			// vanished without a placement (the "item disappears" suspect).
+			// amount == 0 here is routine (selection already emptied by a
+			// placement). Log the source identity and reachability so the
+			// log can tell the two apart.
+			Inventory *v_inv = m_invmgr->getInventory(
+					m_selected_item->inventoryloc);
+			InventoryList *v_list = v_inv
+					? v_inv->getList(m_selected_item->listname) : nullptr;
+			bool v_reachable = m_selected_item->isValid() && v_list
+					&& (u32)m_selected_item->i < v_list->getSize();
+			bool v_src_empty = !v_reachable || v_list
+					->getItem(m_selected_item->i).empty();
+			infostream << "[focusnav] selection cleared (amount="
+					<< m_selected_amount
+					<< " src=" << m_selected_item->inventoryloc.dump()
+					<< ":" << m_selected_item->listname
+					<< ":" << m_selected_item->i
+					<< " reachable=" << v_reachable
+					<< " src_empty=" << v_src_empty << ")\n";
+		}
 		m_selected_item.reset();
 		m_selected_amount = 0;
 		m_selected_dragging = false;

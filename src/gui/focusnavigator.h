@@ -284,10 +284,12 @@ private:
 	/// does not move — there is no wrap-around.
 	void moveFocus(gui::IGUIEnvironment *env, s32 dx, s32 dy);
 	/// Steps the activation cursor while a container activation is held down:
-	/// movement stays inside the activation-point region (clamped, no wrap)
-	/// and synthesizes a drag-move at the new cell, so sweeping across slots
+	/// horizontal movement stays in the row (clamped, no wrap); vertical
+	/// movement picks the cell above/below spatially (same alignment rules as
+	/// moveFocus — linear +-1 would slide sideways along the row). Either way
+	/// it synthesizes a drag-move at the new cell, so sweeping across slots
 	/// accumulates the inventory's left-drag stacks (bulk fill).
-	void stepDrag(s32 direction);
+	void stepDrag(s32 dx, s32 dy);
 	bool activateFocused(gui::IGUIEnvironment *env);
 	/// LB/RB fallback for menus without a real tab control: cycles every
 	/// horizontal strip of similarly-sized buttons (button-based tabs, e.g.

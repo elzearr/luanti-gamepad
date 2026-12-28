@@ -5,6 +5,10 @@
 #include "guiScrollContainer.h"
 #include <IGUIEnvironment.h>
 
+#include "log.h"      // infostream for the optional scroll trace
+#include "porting.h"  // porting::getTimeMs (scroll trace stamp)
+#include "settings.h" // gamepad_menu_nav_debug
+
 #include <algorithm> // std::min/std::max (scroll position clamping)
 #include <cmath>     // std::lround (pixel -> scrollbar-unit rounding)
 
@@ -156,10 +160,22 @@ void GUIScrollContainer::scrollRectIntoView(const core::rect<s32> &abs_target)
 	if (delta_pos == 0)
 		return; // unreachable while delta_px != 0; keeps the intent explicit
 
-	s32 pos = m_scrollbar->getPos() + delta_pos;
+	s32 old_pos = m_scrollbar->getPos();
+	s32 pos = old_pos + delta_pos;
 	pos = std::min(std::max(pos, m_scrollbar->getMin()), m_scrollbar->getMax());
-	if (pos == m_scrollbar->getPos())
+	if (pos == old_pos)
 		return;
+
+	// Debug trace (round 8): every scroll this container performs, so the
+	// log shows when the view follows the focus and by how much — the
+	// evidence base for the "something bounces" report.
+	if (g_settings->getBool("gamepad_menu_nav_debug"))
+		infostream << "[focusnav] scroll #" << getID() << " ("
+				<< (m_orientation == VERTICAL ? "V" : "H")
+				<< ") pos " << old_pos << "->" << pos
+				<< " delta_px=" << delta_px
+				<< " @" << porting::getTimeMs() << "\n";
+
 	m_scrollbar->setPos(pos);
 	updateScrolling();
 }
