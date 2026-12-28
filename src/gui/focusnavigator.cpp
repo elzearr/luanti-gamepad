@@ -383,20 +383,38 @@ static s32 moveDirIndex(FocusNavAction action)
 	FocusNavigator: GUI-effectful routing (validated manually in-game)
 */
 
+bool FocusNavigator::isDuplicateButtonEvent(s32 last_button, bool last_down,
+		u64 last_ms, s32 button, bool down, u64 now_ms)
+{
+	return last_button >= 0 && button == last_button && down == last_down &&
+			now_ms >= last_ms &&
+			now_ms - last_ms < DUPLICATE_BUTTON_WINDOW_MS;
+}
+
 bool FocusNavigator::handleEvent(GUIModalMenu *menu, gui::IGUIEnvironment *env,
 		const SEvent &event)
 {
-	// Raw gamepad button trace (debug only): every button event that reaches
-	// the navigator, with a millisecond stamp. Round 8 saw every activation
-	// logged as press + double-tap; this distinguishes a duplicated delivery
-	// (two "down" stamps in the same millisecond) from a real double press
-	// (stamps separated by the press interval).
-	if (event.EventType == EET_GAMEPAD_BUTTON_EVENT &&
-			g_settings->getBool("gamepad_menu_nav_debug"))
-		infostream << "[focusnav] raw btn=" << (int)event.GamepadButtonEvent.Button
-				<< (event.GamepadButtonEvent.PressedDown ? " down" : " up")
-				<< " dev=" << event.GamepadButtonEvent.ID
-				<< " @" << porting::getTimeMs() << "\n";
+	if (event.EventType == EET_GAMEPAD_BUTTON_EVENT) {
+		s32 btn = (s32)event.GamepadButtonEvent.Button;
+		bool down = event.GamepadButtonEvent.PressedDown;
+		u64 now_ms = porting::getTimeMs();
+		bool duplicate = isDuplicateButtonEvent(m_last_btn, m_last_btn_down,
+				m_last_btn_ms, btn, down, now_ms);
+		// Raw gamepad button trace (debug only): every button event that
+		// reaches the navigator, with a millisecond stamp; swallowed
+		// duplicates are marked [dup].
+		if (g_settings->getBool("gamepad_menu_nav_debug"))
+			infostream << "[focusnav] raw btn=" << btn
+					<< (down ? " down" : " up")
+					<< (duplicate ? " [dup]" : "")
+					<< " dev=" << event.GamepadButtonEvent.ID
+					<< " @" << now_ms << "\n";
+		if (duplicate)
+			return true; // Phantom re-delivery of an already-handled press
+		m_last_btn = btn;
+		m_last_btn_down = down;
+		m_last_btn_ms = now_ms;
+	}
 
 	if (!menu || !env) {
 		m_menu = nullptr;

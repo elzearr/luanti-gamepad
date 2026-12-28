@@ -268,6 +268,22 @@ public:
 	/// window.
 	static constexpr u64 DOUBLE_TAP_WINDOW_MS = 500;
 
+	/// Window in milliseconds within which an identical re-delivery of a
+	/// button event (same button, same pressed/released state) counts as a
+	/// duplicate and is dropped. Some controller/SDL stacks deliver a single
+	/// physical press as two events inside the same millisecond (measured in
+	/// live testing: every release arrived doubled and the activation button
+	/// pressed twice in ~80% of presses); the phantom second press fires an
+	/// unintended double-tap or cancels the first action. Real double-taps
+	/// are tens of milliseconds apart, so a small window is safe.
+	static constexpr u32 DUPLICATE_BUTTON_WINDOW_MS = 10;
+
+	/// True when (@p button, @p down) at @p now_ms repeats the previous
+	/// event within DUPLICATE_BUTTON_WINDOW_MS. @p last_button < 0 means no
+	/// previous event was seen. Pure predicate; unit-tested.
+	static bool isDuplicateButtonEvent(s32 last_button, bool last_down,
+			u64 last_ms, s32 button, bool down, u64 now_ms);
+
 	/// Handles one gamepad event while @p menu is the top modal menu
 	/// (nullptr when no menu is open). @p env is the GUI environment used to
 	/// move focus. Returns true if the event was consumed by navigation;
@@ -343,6 +359,13 @@ private:
 	/// region. Reset with the rest of the navigation state.
 	s32 m_last_activate_point_idx = -1;
 	u64 m_last_activate_ms = 0;
+	/// Last gamepad button event seen, for duplicate-delivery dropping (see
+	/// isDuplicateButtonEvent). Delivery-level state: not reset on menu
+	/// change, so a duplicated press straddling a transition is still
+	/// caught. m_last_btn == -1: nothing seen yet.
+	s32 m_last_btn = -1;
+	bool m_last_btn_down = false;
+	u64 m_last_btn_ms = 0;
 	FocusAxisStepper m_stepper_up;
 	FocusAxisStepper m_stepper_down;
 	FocusAxisStepper m_stepper_left;

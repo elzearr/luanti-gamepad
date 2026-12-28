@@ -676,6 +676,27 @@ TEST_CASE("section cycling mapping", "[focusnavigator]") {
 			.action == FocusNavAction::None);
 }
 
+TEST_CASE("duplicate button delivery is dropped", "[focusnavigator]") {
+	// Some controller/SDL stacks deliver one physical press as two identical
+	// events in the same millisecond. The phantom re-delivery must not fire a
+	// second action (double-tap, cancel of the first press).
+	// Same button, same state, same millisecond: duplicate.
+	CHECK(FocusNavigator::isDuplicateButtonEvent(0, true, 1000, 0, true, 1000));
+	// Still inside the window: duplicate.
+	CHECK(FocusNavigator::isDuplicateButtonEvent(0, true, 1000, 0, true, 1009));
+	// At the window edge: a fresh event.
+	CHECK(!FocusNavigator::isDuplicateButtonEvent(0, true, 1000, 0, true, 1010));
+	// State change (press -> release) is never a duplicate.
+	CHECK(!FocusNavigator::isDuplicateButtonEvent(0, true, 1000, 0, false, 1000));
+	// A different button is never a duplicate.
+	CHECK(!FocusNavigator::isDuplicateButtonEvent(0, true, 1000, 1, true, 1000));
+	// Before any event was seen, nothing is a duplicate.
+	CHECK(!FocusNavigator::isDuplicateButtonEvent(-1, false, 0, 0, true, 0));
+	// Real double-tap shapes (separated press-release-press) all pass through.
+	CHECK(!FocusNavigator::isDuplicateButtonEvent(0, true, 1000, 0, false, 1080));
+	CHECK(!FocusNavigator::isDuplicateButtonEvent(0, false, 1080, 0, true, 1160));
+}
+
 TEST_CASE("gamepad token parsing roundtrip", "[focusnavigator]") {
 	// The navigation settings reuse the standard KeyPress name parser.
 	CHECK(KeyPress("GAMEPAD_BUTTON_11").sym() == "GAMEPAD_BUTTON_11");
