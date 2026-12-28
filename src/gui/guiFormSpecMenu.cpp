@@ -362,6 +362,15 @@ void GUIFormSpecMenu::showActivationPoint(s32 index)
 {
 	auto targets = buildPadTargets();
 
+	// Keep the menu's pointer on the activation cursor: a picked-up stack
+	// is drawn at m_pointer, so without this the pickup is invisible — the
+	// item appears to stay at the source slot — and walking the D-pad with
+	// a held stack leaves the icon frozen behind. With the pointer
+	// following the cursor, the held stack moves with it, exactly like a
+	// mouse carries the stack.
+	if (index >= 0 && index < (s32)targets.size())
+		m_pointer = targets[index].center;
+
 	// Hover follows the gamepad focus and is transient: it marks the pointed
 	// slot/row and clears everywhere else, for inventory lists and tables
 	// alike. It is focus feedback only — the committed table selection (what
