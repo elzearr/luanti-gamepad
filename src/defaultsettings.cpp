@@ -233,6 +233,11 @@ void set_default_settings()
 	settings->setDefault("gamepad_menu_shift_click", "GAMEPAD_AXIS_PLUS_4"); // Gamepad LT
 	settings->setDefault("gamepad_menu_section_prev", "GAMEPAD_BUTTON_9"); // Gamepad LB
 	settings->setDefault("gamepad_menu_section_next", "GAMEPAD_BUTTON_10"); // Gamepad RB
+
+	// Hotseat / multi-client on one machine: keep gamepad input alive while
+	// the client window is unfocused (only one window can hold input focus).
+	// See game.cpp "Reset input if window not active".
+	settings->setDefault("gamepad_unfocused_input", "false");
 	settings->setDefault("gamepad_menu_nav_debug", "false"); // Log navigation candidate geometry (validation aid)
 
 #ifndef NDEBUG

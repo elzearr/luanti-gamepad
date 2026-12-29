@@ -144,6 +144,12 @@ toggle_sneak_key (Toggle Sneak key) bool false
 #    If enabled, the "Aux1" key will toggle when pressed.
 toggle_aux1_key (Toggle Aux1 key) bool false
 
+#    If enabled, gamepad input keeps working while the game window is not
+#    focused. Meant for multi-client / hotseat setups on one machine, where
+#    each player owns a gamepad but only one window can have focus. Keyboard
+#    and mouse input is still reset when the window loses focus.
+gamepad_unfocused_input (Gamepad input when window unfocused) bool false
+
 #    The time in seconds it takes between repeated node placements when holding
 #    the place button.
 #

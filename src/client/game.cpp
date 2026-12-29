@@ -1378,11 +1378,20 @@ void Game::processUserInput(f32 dtime)
 
 	// Reset input if window not active or some menu is active
 	if (!device->isWindowActive() || isMenuActive() || guienv->hasFocus(gui_chat_console.get())) {
+		// With gamepad_unfocused_input, a window that merely lost focus keeps
+		// processing gamepad input: multi-client / hotseat setups on one
+		// machine give each player a gamepad, but only one window can hold
+		// input focus. Keyboard/mouse events cannot arrive while unfocused
+		// and the focus-loss transition already ran releaseAllKeys(), so
+		// skipping the per-frame clear() is safe. Menus and chat still reset.
+		const bool keep_gamepad = g_settings->getBool("gamepad_unfocused_input") &&
+				!device->isWindowActive() && !isMenuActive() &&
+				!guienv->hasFocus(gui_chat_console.get());
 		if (m_game_focused) {
 			m_game_focused = false;
 			infostream << "Game lost focus" << std::endl;
 			input->releaseAllKeys();
-		} else {
+		} else if (!keep_gamepad) {
 			input->clear();
 		}
 
