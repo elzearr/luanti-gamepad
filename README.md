@@ -12,6 +12,20 @@ Luanti is a free open-source voxel game engine with easy modding and game creati
 Copyright (C) 2010-2026 Perttu Ahola <celeron55@gmail.com>
 and contributors (see source file comments and the version control log)
 
+> **This fork: gamepad menu navigation + local hotseat.**
+> The [`gamepad-menu-nav`](doc/gamepad-menu-nav.md) branch adds full gamepad
+> control of every Luanti menu (a spatial FocusNavigator with rebindable
+> `gamepad_menu_*` keys, no synthetic key events) plus `gamepad_unfocused_input`
+> so pads keep working while their window is unfocused — the key to local
+> two-player hotseat on one machine. **Switch to the
+> [`gamepad-menu-nav` branch](../../tree/gamepad-menu-nav) for the actual work.**
+>
+> This engine is one of **three repos** that form the Luanti gamepad solution:
+> **luanti-engine** (this fork), **padpuppet** (virtual-gamepad test harness),
+> and **luanti-hotseat** (two-player orchestrator). The `luanti-hotseat` repo
+> ships **`install.sh`**, a one-shot installer that builds and verifies
+> **all three** in a single pass.
+
 Table of Contents
 ------------------
 
