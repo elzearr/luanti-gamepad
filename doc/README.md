@@ -59,3 +59,6 @@ Here is a list with descriptions of relevant files:
     release, i.e. 6.0.0.
 - [docker_server.md](docker_server.md): Information about our Docker server
     images in the ghcr.
+- [gamepad-menu-nav.md](gamepad-menu-nav.md): Gamepad menu navigation
+    (FocusNavigator) and background pad input for local hotseat — branch
+    `gamepad-menu-nav`.
